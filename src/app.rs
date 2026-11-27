@@ -103,6 +103,7 @@ pub struct App {
     store: Arc<Mutex<Store>>,
     rx: mpsc::Receiver<Ev>,
     watcher: Watcher,
+    clip: crate::clipwatch::ClipWatch,
     hk: Option<GlobalHotKeyManager>,
     hk_keys: [Option<HotKey>; 2],
     hk_ids: [Arc<AtomicU32>; 2],
@@ -113,7 +114,7 @@ pub struct App {
     hit_query: Query,
     truncated: bool,
     /// (query, store revision, watcher version) the hits were computed for.
-    computed: Option<(String, u64, u64)>,
+    computed: Option<(String, u64, u64, u64)>,
     rev: u64,
     dirty: bool,
     cursor: usize,
@@ -145,6 +146,7 @@ impl App {
             .map(PathBuf::from)
             .collect();
         let watcher = Watcher::start(paths, ctx.clone());
+        let clip = crate::clipwatch::ClipWatch::start(store.clone(), ctx.clone());
 
         let hk_ids = [
             Arc::new(AtomicU32::new(u32::MAX)),
@@ -176,6 +178,7 @@ impl App {
             store,
             rx,
             watcher,
+            clip,
             hk: None,
             hk_keys: [None, None],
             hk_ids,
@@ -262,6 +265,7 @@ impl App {
             self.query.clone(),
             self.rev,
             self.watcher.version.load(Ordering::Relaxed),
+            self.clip.rev.load(Ordering::Relaxed),
         );
         if self.computed.as_ref() == Some(&key) {
             return;
@@ -384,6 +388,7 @@ impl App {
     fn copy_and_hide(&mut self, text: String, paste: bool) {
         match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
             Ok(()) => {
+                self.clip.own_seq.store(crate::clipwatch::seq(), Ordering::Relaxed);
                 self.hide(true);
                 if paste {
                     win::send_paste();
@@ -514,7 +519,7 @@ impl App {
     fn ui_top(&mut self, ui: &mut Ui, st: &mut Store) {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let btn_w = 3.0 * 30.0 + ui.spacing().item_spacing.x * 3.0;
+            let btn_w = 3.0 * 38.0 + ui.spacing().item_spacing.x * 3.0;
             let hint = if st.items.is_empty() && st.files.is_empty() {
                 "Search…  (nothing saved yet – see below)"
             } else {
@@ -529,14 +534,8 @@ impl App {
             if self.dialog.is_none() && self.settings.is_none() && !out.response.has_focus() {
                 out.response.request_focus();
             }
-            let big = |s: &str| {
-                egui::Button::new(egui::RichText::new(s).size(17.0)).min_size(vec2(30.0, 34.0))
-            };
-            if ui
-                .add(big("+"))
-                .on_hover_text("New value (Ctrl+N)")
-                .clicked()
-            {
+            let h = out.response.rect.height();
+            if icon_button(ui, Icon::Plus, h).on_hover_text("New value (Ctrl+N)").clicked() {
                 self.dialog = Some(Dialog::Edit {
                     idx: None,
                     value: String::new(),
@@ -545,24 +544,16 @@ impl App {
                     from_hotkey: false,
                 });
             }
-            if ui
-                .add(big("⚙"))
-                .on_hover_text("Settings: hotkeys, watched files (Ctrl+,)")
-                .clicked()
-            {
+            if icon_button(ui, Icon::Gear, h).on_hover_text("Settings: hotkeys, watched files (Ctrl+,)").clicked() {
                 self.open_settings(st);
             }
             // System -> Light -> Dark -> System
-            let (glyph, name, next) = match st.theme {
-                ThemeChoice::System => ("◐", "System", ThemeChoice::Light),
-                ThemeChoice::Light => ("☀", "Light", ThemeChoice::Dark),
-                ThemeChoice::Dark => ("☾", "Dark", ThemeChoice::System),
+            let (icon, name, next) = match st.theme {
+                ThemeChoice::System => (Icon::System, "System", ThemeChoice::Light),
+                ThemeChoice::Light => (Icon::Sun, "Light", ThemeChoice::Dark),
+                ThemeChoice::Dark => (Icon::Moon, "Dark", ThemeChoice::System),
             };
-            if ui
-                .add(big(glyph))
-                .on_hover_text(format!("Theme: {name} (click to switch)"))
-                .clicked()
-            {
+            if icon_button(ui, icon, h).on_hover_text(format!("Theme: {name} (click to switch)")).clicked() {
                 st.theme = next;
                 self.changed();
             }
@@ -682,20 +673,35 @@ impl App {
                         .fill(fill)
                         .corner_radius(egui::CornerRadius::same(6))
                         .inner_margin(egui::Margin::symmetric(10, 6));
-                    let resp = frame
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            match hit {
-                                Hit::Item(i) => item_row(ui, &st.items[*i], &self.hit_query, hl),
-                                Hit::Line { file, line } => {
-                                    line_row(ui, file, *line, ctx_lines, &self.hit_query, hl)
-                                }
-                            }
-                        })
-                        .response;
-                    let resp =
-                        ui.interact(resp.rect, ui.scope_id().with(("row", n)), Sense::click());
-                    if resp.hovered() && !selected {
+                    // The row's own click sense sits *behind* its labels (UiBuilder::sense), so the
+                    // labels stay selectable (drag to select text, Ctrl+C copies it).
+                    let row = ui.scope_builder(
+                        egui::UiBuilder::new().id_salt(("row", n)).sense(Sense::click()),
+                        |ui| {
+                            frame
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    match hit {
+                                        Hit::Item(i) => {
+                                            let (r, del) = item_row(ui, &st.items[*i], &self.hit_query, hl);
+                                            if del {
+                                                pending = Some((n, Act::Delete));
+                                            }
+                                            r
+                                        }
+                                        Hit::Line { file, line } => {
+                                            line_row(ui, file, *line, ctx_lines, &self.hit_query, hl)
+                                        }
+                                    }
+                                })
+                                .inner
+                        },
+                    );
+                    let resp = row.response;
+                    // Pressing on a label is taken by the label: still make the row current.
+                    let (pressed, hover) = ui.input(|i| (i.pointer.primary_pressed() || i.pointer.secondary_pressed(), i.pointer.hover_pos()));
+                    let over = hover.is_some_and(|p| resp.rect.contains(p) && ui.clip_rect().contains(p));
+                    if over && !selected {
                         ui.painter().rect_filled(resp.rect, 6.0, tint(dark, 8));
                     }
                     if selected {
@@ -709,14 +715,17 @@ impl App {
                             resp.scroll_to_me(None);
                         }
                     }
-                    if resp.clicked() {
+                    if pressed && over {
                         self.cursor = n;
                     }
-                    if resp.double_clicked() {
+                    // A plain click (row background or text) copies and hides; dragging over the text
+                    // selects it instead (no click), and the × button is its own widget on top.
+                    let all = resp.union(row.inner);
+                    if all.clicked() && pending.is_none() {
                         pending = Some((n, Act::Copy));
                     }
                     let is_item = matches!(hit, Hit::Item(_));
-                    resp.context_menu(|ui| {
+                    all.context_menu(|ui| {
                         let mut item = |ui: &mut Ui, label: &str, a: Act| {
                             if ui.button(label).clicked() {
                                 pending = Some((n, a));
@@ -954,6 +963,15 @@ impl App {
         {
             self.changed();
         }
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut st.capture_clipboard, "Remember every copied single-line text, keep the last").changed() {
+                self.changed();
+            }
+            if ui.add(egui::DragValue::new(&mut st.history_limit).range(10..=5000)).changed() {
+                self.changed();
+            }
+        });
+        ui.weak("Values with a note or a pin are always kept. Password managers' private copies are skipped.");
         if ui
             .checkbox(&mut set.autostart, "Start with Windows (in the background)")
             .changed()
@@ -1070,6 +1088,17 @@ impl eframe::App for App {
             self.applied_theme = Some(st.theme);
         }
         self.handle_events(&mut st);
+        if self.dialog.is_none() && st.trim_history() {
+            self.changed();
+        }
+
+        // Ctrl+C with selected text in the list: egui copies it itself (the search box ignores
+        // Copy when it has no selection); just confirm it.
+        if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)))
+            && ctx.plugin::<egui::text_selection::LabelSelectionState>().lock().has_selection()
+        {
+            self.toast("Selection copied");
+        }
 
         // The close button only hides: qwikval keeps running in the tray.
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -1112,6 +1141,67 @@ impl eframe::App for App {
     }
 }
 
+// ------------------------------------------------------------------ icon buttons
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Plus,
+    Gear,
+    System,
+    Sun,
+    Moon,
+}
+
+/// Square button with a vector icon: exactly centered, unlike font glyphs.
+fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    let vis = ui.style().interact(&resp).clone();
+    let p = ui.painter();
+    p.rect_filled(rect, 6.0, vis.weak_bg_fill);
+    let c = rect.center();
+    let col = vis.fg_stroke.color;
+    let thin = Stroke::new(1.6, col);
+    let dir = |k: usize, n: usize| {
+        let a = k as f32 * std::f32::consts::TAU / n as f32;
+        vec2(a.cos(), a.sin())
+    };
+    match icon {
+        Icon::Plus => {
+            p.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], Stroke::new(1.8, col));
+            p.line_segment([c - vec2(0.0, 7.0), c + vec2(0.0, 7.0)], Stroke::new(1.8, col));
+        }
+        Icon::Gear => {
+            for k in 0..8 {
+                p.line_segment([c + dir(k, 8) * 5.5, c + dir(k, 8) * 8.6], Stroke::new(2.8, col));
+            }
+            p.circle_stroke(c, 5.6, Stroke::new(2.0, col));
+            p.circle_stroke(c, 2.0, Stroke::new(1.4, col));
+        }
+        Icon::Sun => {
+            p.circle_filled(c, 3.8, col);
+            for k in 0..8 {
+                p.line_segment([c + dir(k, 8) * 6.2, c + dir(k, 8) * 8.6], thin);
+            }
+        }
+        Icon::Moon => {
+            p.circle_filled(c, 7.5, col);
+            p.circle_filled(c + vec2(3.6, -3.0), 6.2, vis.weak_bg_fill);
+        }
+        Icon::System => {
+            p.circle_stroke(c, 7.0, thin);
+            // left half filled: half disc as a convex polygon
+            let pts: Vec<egui::Pos2> = (0..=24)
+                .map(|k| {
+                    let a = std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 24.0;
+                    c + vec2(a.cos(), a.sin()) * 7.0
+                })
+                .collect();
+            p.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+    }
+    resp
+}
+
 // ------------------------------------------------------------------ rows
 
 #[derive(Clone, Copy)]
@@ -1120,60 +1210,83 @@ struct Hl {
     bg: Color32,
 }
 
-fn item_row(ui: &mut Ui, it: &Item, q: &Query, hl: Hl) {
+/// One saved value: first line (+ "n lines"), pin, age and a delete button; the note below.
+/// Returns the union of the text labels and whether the delete button was clicked.
+fn item_row(ui: &mut Ui, it: &Item, q: &Query, hl: Hl) -> (egui::Response, bool) {
     let w = ui.available_width();
     let text_color = ui.visuals().text_color();
     let weak = ui.visuals().weak_text_color();
     let mut lines = it.value.lines();
     let first = lines.next().unwrap_or("");
     let more = lines.count();
-    ui.horizontal(|ui| {
-        let mut right = String::new();
-        if more > 0 {
-            right += &format!("+{more} lines  ");
-        }
-        if it.pinned {
-            right += "★";
-        }
-        let right_w = if right.is_empty() { 0.0 } else { 80.0 };
-        let mut job = LayoutJob::default();
-        hl_append(
-            &mut job,
-            clip(first, 400),
-            q,
-            FontId::proportional(14.5),
-            text_color,
-            hl,
-        );
-        paint_job(ui, job, w - right_w);
-        if !right.is_empty() {
+    let mut delete = false;
+    let right_w = 150.0;
+    let value = ui
+        .horizontal(|ui| {
+            let mut job = LayoutJob::default();
+            hl_append(&mut job, clip(first, 2000), q, FontId::proportional(14.5), text_color, hl);
+            let r = ui
+                .allocate_ui_with_layout(vec2(w - right_w, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(job).selectable(true).truncate())
+                })
+                .inner;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(right).color(if it.pinned { ACCENT } else { weak }));
+                delete = x_button(ui).on_hover_text("Delete (Shift+Del)").clicked();
+                ui.add_space(4.0);
+                let small = |t: String, c: Color32| egui::Label::new(egui::RichText::new(t).size(11.5).color(c)).selectable(false);
+                ui.add(small(ago(it.used.max(it.added)), weak)).on_hover_text(if it.auto { "Copied (clipboard history)" } else { "Saved" });
+                if it.pinned {
+                    ui.add(small("★".into(), ACCENT));
+                }
+                if more > 0 {
+                    ui.add(small(format!("+{more} lines"), weak));
+                }
             });
-        }
-    });
-    if !it.note.is_empty() {
-        let mut job = LayoutJob::default();
-        hl_append(
-            &mut job,
-            clip(&it.note, 300),
-            q,
-            FontId::proportional(12.5),
-            weak,
-            hl,
-        );
-        paint_job(ui, job, w);
+            r
+        })
+        .inner;
+    if it.note.is_empty() {
+        return (value, delete);
+    }
+    let mut job = LayoutJob::default();
+    hl_append(&mut job, clip(&it.note, 2000), q, FontId::proportional(12.5), weak, hl);
+    let note = ui.add(egui::Label::new(job).selectable(true).truncate());
+    (value.union(note), delete)
+}
+
+/// Small vector "×" (exactly centered); red on hover.
+fn x_button(ui: &mut Ui) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, 4.0, tint(ui.visuals().dark_mode, 20));
+    }
+    let col = if resp.hovered() { ui.visuals().error_fg_color } else { ui.visuals().weak_text_color() };
+    let c = rect.center();
+    let d = 4.0;
+    p.line_segment([c + vec2(-d, -d), c + vec2(d, d)], Stroke::new(1.5, col));
+    p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], Stroke::new(1.5, col));
+    resp
+}
+
+/// "now", "5m", "3h", "12d" since a unix timestamp.
+fn ago(ts: u64) -> String {
+    let s = crate::store::now().saturating_sub(ts);
+    match s {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", s / 60),
+        3600..86400 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86400),
     }
 }
 
 fn context_range(file: &FileData, line: usize, ctx: usize) -> (usize, usize) {
-    (
-        line.saturating_sub(ctx),
-        (line + ctx + 1).min(file.lines.len()),
-    )
+    (line.saturating_sub(ctx), (line + ctx + 1).min(file.lines.len()))
 }
 
-fn line_row(ui: &mut Ui, file: &FileData, line: usize, ctx_lines: usize, q: &Query, hl: Hl) {
+/// The matching line with its context; every line is a selectable, wrapping label
+/// (line numbers are not selectable, so a copied selection is pure file text).
+fn line_row(ui: &mut Ui, file: &FileData, line: usize, ctx_lines: usize, q: &Query, hl: Hl) -> egui::Response {
     let w = ui.available_width();
     let text_color = ui.visuals().text_color();
     let weak = ui.visuals().weak_text_color();
@@ -1181,43 +1294,33 @@ fn line_row(ui: &mut Ui, file: &FileData, line: usize, ctx_lines: usize, q: &Que
     let digits = b.to_string().len();
     let mono = FontId::monospace(12.5);
     ui.spacing_mut().item_spacing.y = 1.0;
+    let none = Query::default();
+    let mut out: Option<egui::Response> = None;
     for i in a..b {
-        let mut job = LayoutJob::default();
-        let num_fmt = TextFormat {
-            font_id: mono.clone(),
-            color: weak,
-            ..Default::default()
-        };
-        job.append(&format!("{:>digits$}  ", i + 1), 0.0, num_fmt);
         let is_hit = i == line;
-        let color = if is_hit { text_color } else { weak };
-        let none = Query::default();
-        let text = file.lines[i].replace('\t', "    ");
-        hl_append(
-            &mut job,
-            clip(&text, 400),
-            if is_hit { q } else { &none },
-            mono.clone(),
-            color,
-            hl,
-        );
         let bg = ui.painter().add(egui::Shape::Noop);
-        let r = paint_job(ui, job, w);
+        let row = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let mut num = LayoutJob::default();
+            num.append(&format!("{:>digits$}  ", i + 1), 0.0, TextFormat { font_id: mono.clone(), color: weak, ..Default::default() });
+            paint_job(ui, num, 80.0);
+            let mut job = LayoutJob::default();
+            let color = if is_hit { text_color } else { weak };
+            hl_append(&mut job, clip(&file.lines[i], 4000), if is_hit { q } else { &none }, mono.clone(), color, hl);
+            // own column, so wrapped / multi-line text stays right of the line number
+            ui.vertical(|ui| ui.add(egui::Label::new(job).selectable(true).wrap())).inner
+        });
         if is_hit {
-            let full = Rect::from_min_max(
-                egui::pos2(r.left() - 4.0, r.top()),
-                egui::pos2(r.left() + w, r.bottom()),
-            );
-            ui.painter().set(
-                bg,
-                egui::Shape::rect_filled(
-                    full.expand2(vec2(0.0, 1.0)),
-                    3.0,
-                    tint(ui.visuals().dark_mode, 14),
-                ),
-            );
+            let r = row.response.rect;
+            let full = Rect::from_min_max(egui::pos2(r.left() - 4.0, r.top()), egui::pos2(r.left() + w, r.bottom()));
+            ui.painter().set(bg, egui::Shape::rect_filled(full.expand2(vec2(0.0, 1.0)), 3.0, tint(ui.visuals().dark_mode, 14)));
         }
+        out = Some(match out {
+            Some(o) => o.union(row.inner),
+            None => row.inner,
+        });
     }
+    out.unwrap_or_else(|| ui.response())
 }
 
 fn hl_append(job: &mut LayoutJob, text: &str, q: &Query, font: FontId, color: Color32, hl: Hl) {

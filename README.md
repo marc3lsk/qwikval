@@ -9,7 +9,19 @@ A tiny Windows tray app for values you need again and again: tokens, IDs, hosts,
 - **Watched files:** add text files in Settings and their lines are searched too. A matching line is shown with
   2 lines before and after it (configurable). Files are re-read automatically when they change.
 
-Only what you save explicitly is stored. qwikval does not record your clipboard history.
+- **Clipboard history:** every **single-line** text you copy anywhere is remembered automatically. When the window
+  opens, the most recently copied values are on top (pinned values first). Each row shows how long ago it was
+  copied and has a **×** button to delete it. Multi-line text is not recorded – save it with Win+Alt+C.
+  Copies that password managers mark as private (KeePass, 1Password, … – the same flag Windows' own clipboard history
+  honours) are skipped. Only the last 300 auto-recorded values are kept (configurable); values with a note or a pin
+  are kept forever. Turn the history off in Settings.
+
+All text in the list can be **selected with the mouse** and copied with **Ctrl+C**: any part of a value, a note or
+the shown file lines (line numbers are not copied).
+
+**JSON files** (`.json`, `.jsonc`, `.json5`, `.jsonl`, `.ndjson`, `.geojson`) are shown, searched and copied
+**without escape characters** inside strings: `"C:\\logs"` → `"C:\logs"`, `\"` → `"`, `\n` → a real line break,
+`\u00e1` → `á`.
 
 ## Search
 Type words separated by spaces. A value or line matches when it contains **all** of them, in any order and
@@ -19,7 +31,7 @@ ignoring case. Use `"two words"` to search for a phrase.
 | Key | Action |
 |---|---|
 | ↑ ↓ PgUp PgDn | move in the list |
-| Enter / double-click | copy and hide |
+| Enter / click on a row | copy and hide (drag over the text to select part of it instead) |
 | Ctrl+Enter | copy, hide and paste into the previous window |
 | Shift+Enter | (file line) copy all shown lines |
 | F2 | edit value and note |

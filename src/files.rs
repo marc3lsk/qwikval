@@ -127,6 +127,9 @@ fn load(path: &Path, stamp: Option<(SystemTime, u64)>) -> FileData {
                         .lines()
                         .map(|l| l.trim_end_matches('\r').to_string())
                         .collect();
+                    if is_json(path) {
+                        fd.lines = fd.lines.iter().map(|l| json_unescape_line(l)).collect();
+                    }
                     fd.lower = fd.lines.iter().map(|l| l.to_lowercase()).collect();
                 }
             },
@@ -165,8 +168,96 @@ pub fn decode(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
 
+/// JSON-like files get their string escapes decoded for display, search and copy.
+pub fn is_json(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson")
+}
+
+/// Decodes escapes (`\"` `\\` `\/` `\n` `\t` `\uXXXX`…) inside JSON string literals of one line;
+/// everything outside strings stays as is. `\r\n` becomes one line break.
+pub fn json_unescape_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    let mut in_str = false;
+    while let Some(c) = it.next() {
+        if !in_str {
+            in_str = c == '"';
+            out.push(c);
+            continue;
+        }
+        match c {
+            '"' => {
+                in_str = false;
+                out.push(c);
+            }
+            '\\' => match it.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('/') => out.push('/'),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('b') => out.push('\u{8}'),
+                Some('f') => out.push('\u{c}'),
+                Some('r') => {
+                    let mut ahead = it.clone();
+                    if !(ahead.next() == Some('\\') && ahead.next() == Some('n')) {
+                        out.push('\n');
+                    }
+                }
+                Some('u') => {
+                    let hex = |it: &mut std::iter::Peekable<std::str::Chars>| -> Option<u32> {
+                        let h: String = (0..4).filter_map(|_| it.next()).collect();
+                        if h.len() == 4 { u32::from_str_radix(&h, 16).ok() } else { None }
+                    };
+                    let mut probe = it.clone();
+                    match hex(&mut probe) {
+                        None => out.push_str("\\u"),
+                        Some(hi) => {
+                            it = probe;
+                            if (0xD800..0xDC00).contains(&hi) {
+                                // surrogate pair \uD83D\uDE00
+                                let mut p2 = it.clone();
+                                if p2.next() == Some('\\') && p2.next() == Some('u') {
+                                    if let Some(lo) = hex(&mut p2).filter(|lo| (0xDC00..0xE000).contains(lo)) {
+                                        it = p2;
+                                        let cp = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
+                                        out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                                        continue;
+                                    }
+                                }
+                                out.push('\u{FFFD}');
+                            } else {
+                                out.push(char::from_u32(hi).unwrap_or('\u{FFFD}'));
+                            }
+                        }
+                    }
+                }
+                Some(o) => {
+                    out.push('\\');
+                    out.push(o);
+                }
+                None => out.push('\\'),
+            },
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn json_unescape() {
+        let f = super::json_unescape_line;
+        assert_eq!(f(r#"  "path": "C:\\temp\\x.txt","#), r#"  "path": "C:\temp\x.txt","#);
+        assert_eq!(f(r#""q": "say \"hi\"""#), r#""q": "say "hi"""#);
+        assert_eq!(f(r#""s": "a\nb\r\nc""#), "\"s\": \"a\nb\nc\"");
+        assert_eq!(f(r#""u": "\u00e1\ud83d\ude00\/""#), "\"u\": \"\u{e1}\u{1F600}/\"");
+        assert_eq!(f(r#"x \n "a\tb" \"#), "x \\n \"a\tb\" \\");
+        assert_eq!(f(r#""bad": "\u12""#), r#""bad": "\u12""#);
+    }
+
     use super::*;
 
     #[test]
