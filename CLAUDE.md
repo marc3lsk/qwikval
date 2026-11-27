@@ -8,7 +8,7 @@ User-facing docs are in `README.md`. The user writes Slovak; answer in Slovak, k
 
 ## Commands
 - `cargo build` / `cargo test` (12 tests: search, store incl. history trim, files incl. JSON unescape, clipboard single-line filter, hotkey parsing). `.\dev.ps1` (-Release, -Watch),
-  `.\bump-version.ps1`, `.\release.ps1 -Bundle exe|zip|all` (outputs to `release\`, git-ignored).
+  `.\bump-version.ps1`, `.\release.ps1 -Bundle exe|setup|zip|all` (outputs to `release\`, git-ignored).
 - **Kill the running app before building** (`taskkill /F /IM qwikval.exe`), otherwise the exe is locked.
 - `QWIKVAL_HOME=<dir>` makes the app use another data folder – use it for every live test, never the user's
   `%APPDATA%\qwikval`.
@@ -16,7 +16,7 @@ User-facing docs are in `README.md`. The user writes Slovak; answer in Slovak, k
 ## Source map (`src/`)
 | File | Role |
 |---|---|
-| `main.rs` | entry: `--background` (start hidden, used by autostart), single-instance check, eframe options (always on top, no taskbar button) |
+| `main.rs` | entry: `--install/--uninstall`, `*_setup.exe` wizard, `--background` (start hidden, used by autostart), single-instance check, eframe options (always on top, no taskbar button) |
 | `app.rs` | `App` state and all UI: search box, result list, edit dialog, settings window, tray icon, hotkey + tray handlers, theme/style |
 | `store.rs` | persisted state `data.json` (items, watched files, hotkeys, options); atomic save after every change |
 | `search.rs` | `Query`: whitespace-separated terms (`"quoted"` = one term), all must be substrings (case-insensitive); `highlights` |
@@ -24,6 +24,7 @@ User-facing docs are in `README.md`. The user writes Slovak; answer in Slovak, k
 | `clipwatch.rs` | clipboard history: thread polls `GetClipboardSequenceNumber` (400 ms), stores single-line text (`Store::add_auto`), skips own copies (`own_seq`) and private copies of password managers |
 | `hotkey.rs` | parses `"Win+Alt+V"` style strings into `global_hotkey::HotKey` |
 | `win.rs` | Win32: show/hide/foreground, previous-window restore, `SendInput` Ctrl+V, single instance (mutex + `FindWindowW`), autostart (HKCU Run) |
+| `install.rs` | per-user installer like mavyex's (copy to `%LOCALAPPDATA%\Programs\qwikval`, Apps & features, Start menu, autostart re-pointed to the installed exe; kills other `qwikval.exe` first; no PATH). **Never run on the user's machine / untested** |
 | `icon_draw.rs`, `build.rs` | generated "Q" icon (window, tray, embedded in the exe via build.rs) |
 
 ## Architecture rules

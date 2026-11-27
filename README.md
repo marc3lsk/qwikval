@@ -56,12 +56,22 @@ because that combination is AltGr and types characters.
 Everything is in `%APPDATA%\qwikval\data.json` (plain JSON, **not encrypted**, so don't store real secrets you would
 not keep in a text file). Set `QWIKVAL_HOME` to use another folder.
 
+## Install
+Double-click `qwikval_<version>_x64_setup.exe` (no admin rights needed). It:
+- copies qwikval to `%LOCALAPPDATA%\Programs\qwikval`,
+- adds a Start menu shortcut and an "Apps & features" entry (uninstall from there),
+- asks whether qwikval should start with Windows (in the tray),
+- closes a running qwikval and starts the installed one.
+
+Your values stay in `%APPDATA%\qwikval` (also after uninstalling). Command line: `qwikval --install`,
+`qwikval --uninstall`. The plain `qwikval_<version>_x64.exe` is portable and needs no installation.
+
 ## Build
 Install Rust (https://rustup.rs) and VS Build Tools ("Desktop development with C++"), then:
 
 ```powershell
 .\dev.ps1            # debug build + run
-.\release.ps1        # optimized exe + zip into .\release\
+.\release.ps1        # optimized exe, setup exe and zip into .\release\
 .\bump-version.ps1   # 0.1.0 -> 0.1.1
 ```
 

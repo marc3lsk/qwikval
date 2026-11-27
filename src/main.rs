@@ -5,12 +5,28 @@ mod clipwatch;
 mod files;
 mod hotkey;
 mod icon_draw;
+mod install;
 mod search;
 mod store;
 mod win;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    match args.first().map(String::as_str) {
+        Some("--install") => return Ok(install::run_cli(false)),
+        Some("--uninstall") => return Ok(install::run_cli(true)),
+        _ => {}
+    }
+    // `qwikval_<ver>_x64_setup.exe` double-clicked: run the setup wizard.
+    let is_setup = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+        .is_some_and(|s| s.ends_with("_setup"));
+    if is_setup && args.is_empty() {
+        return Ok(install::run_setup_wizard());
+    }
+
     // `--background`: start hidden in the tray (used by autostart).
     let background = args.iter().any(|a| a == "--background");
 

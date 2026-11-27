@@ -208,11 +208,17 @@ pub fn autostart_enabled() -> bool {
         .is_ok()
 }
 
+/// Autostart for the running exe (Settings checkbox).
 pub fn set_autostart(on: bool) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    set_autostart_for(on.then_some(exe.as_path()))
+}
+
+/// `Some(exe)` = start that exe hidden at sign-in, `None` = remove the entry.
+pub fn set_autostart_for(exe: Option<&std::path::Path>) -> std::io::Result<()> {
     let hk = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
     let (key, _) = hk.create_subkey(RUN_KEY)?;
-    if on {
-        let exe = std::env::current_exe()?;
+    if let Some(exe) = exe {
         key.set_value(TITLE, &format!("\"{}\" --background", exe.display()))
     } else {
         match key.delete_value(TITLE) {
