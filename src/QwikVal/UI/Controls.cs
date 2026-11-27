@@ -105,7 +105,8 @@ internal static class Icons
                     new EllipseGeometry(new Point(15.6, 9), 6.2, 6.2)));
                 break;
         }
-        return g;
+        // drawn on a 24-unit grid, shown at 18 px (buttons are 32 px)
+        return new Viewbox { Width = 18, Height = 18, Child = g };
     }
 }
 

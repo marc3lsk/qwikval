@@ -45,9 +45,9 @@
     </Style>
 
     <Style x:Key="SearchBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-        <Setter Property="FontSize" Value="18" />
-        <Setter Property="Padding" Value="10,0" />
-        <Setter Property="Height" Value="40" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Height" Value="32" />
     </Style>
 
     <!-- buttons -->
@@ -86,8 +86,8 @@
     </Style>
 
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Width" Value="40" />
-        <Setter Property="Height" Value="40" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Focusable" Value="False" />
     </Style>
