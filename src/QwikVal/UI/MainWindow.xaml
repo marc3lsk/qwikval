@@ -1,0 +1,118 @@
+<Window x:Class="QwikVal.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:QwikVal.UI"
+        Style="{StaticResource BaseWindow}"
+        Title="qwikval" Width="760" Height="540" MinWidth="420" MinHeight="260"
+        Topmost="True" ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/qwikval.ico">
+    <Window.Resources>
+        <DataTemplate x:Key="RowTemplate" DataType="{x:Type ui:RowVm}">
+            <Border x:Name="Card" CornerRadius="5" Padding="10,3,4,3" Margin="0,0,0,2" Background="{DynamicResource RowBg}"
+                    BorderThickness="1" BorderBrush="Transparent" MouseLeftButtonUp="Row_Click">
+                <Border.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Copy" InputGestureText="Enter / click" Click="Menu_Copy" />
+                        <MenuItem Header="Copy and paste" InputGestureText="Ctrl+Enter" Click="Menu_Paste" />
+                        <MenuItem Header="Edit…" InputGestureText="F2" Click="Menu_Edit" />
+                        <MenuItem Header="Pin / unpin" InputGestureText="Ctrl+P" Click="Menu_Pin" />
+                        <MenuItem Header="Delete" InputGestureText="Shift+Del" Click="Menu_Delete" />
+                    </ContextMenu>
+                </Border.ContextMenu>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:HighlightText Source="{Binding Value}" Query="{Binding Query}" FontSize="13.5"
+                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <ui:HighlightText Grid.Column="1" Source="{Binding Note}" Query="{Binding Query}" FontSize="12"
+                                      Foreground="{DynamicResource WeakFg}" MaxWidth="260" Margin="14,0,0,0"
+                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="{Binding NoteVisibility}" />
+                    <TextBlock Grid.Column="2" Text="★" Foreground="{DynamicResource Accent}" Margin="10,0,0,0"
+                               VerticalAlignment="Center" Visibility="{Binding PinVisibility}" />
+                    <TextBlock Grid.Column="3" Text="{Binding Age}" ToolTip="{Binding AgeTip}" FontSize="11.5"
+                               Foreground="{DynamicResource WeakFg}" Margin="10,0,6,0" VerticalAlignment="Center" />
+                    <Button Grid.Column="4" Style="{StaticResource XButton}" ToolTip="Delete (Shift+Del)" Click="Delete_Click" />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource RowHover}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource RowSel}" />
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource RowSelBorder}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="RowContainer" TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- status bar -->
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="10,5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="Status" Foreground="{DynamicResource WeakFg}" VerticalAlignment="Center" />
+                    <Button x:Name="UndoButton" Content="Undo" Style="{StaticResource SmallButton}" Margin="8,0,0,0"
+                            Visibility="Collapsed" Click="Undo_Click" />
+                </StackPanel>
+                <!-- the key hints give way to status messages -->
+                <TextBlock Grid.Column="1" Foreground="{DynamicResource WeakFg}" VerticalAlignment="Center" Margin="16,0,0,0"
+                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                           Text="Enter / click copy · Ctrl+Enter paste · F2 edit · Ctrl+P pin · Shift+Del delete · Esc hide" />
+            </Grid>
+        </Border>
+
+        <!-- search + buttons -->
+        <Grid DockPanel.Dock="Top" Margin="10,10,10,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="Search" Style="{StaticResource SearchBox}" Tag="Search values…" TextChanged="Search_TextChanged" />
+            <Button x:Name="AddButton" Grid.Column="1" Style="{StaticResource IconButton}" Margin="6,0,0,0"
+                    ToolTip="New value (Ctrl+N)" Click="Add_Click" />
+            <Button x:Name="SettingsButton" Grid.Column="2" Style="{StaticResource IconButton}" Margin="6,0,0,0"
+                    ToolTip="Settings: hotkeys, history, theme (Ctrl+,)" Click="Settings_Click" />
+            <Button x:Name="ThemeButton" Grid.Column="3" Style="{StaticResource IconButton}" Margin="6,0,0,0" Click="Theme_Click" />
+        </Grid>
+
+        <!-- list -->
+        <Grid>
+            <!-- ListBox sets its own (system, black) Foreground: rows must get the theme colour explicitly -->
+            <ListBox x:Name="List" Margin="10,0,4,6" Background="Transparent" BorderThickness="0" Focusable="False"
+                     Foreground="{DynamicResource Fg}"
+                     ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource RowContainer}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                     VirtualizingPanel.ScrollUnit="Pixel" />
+            <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="EmptyTitle" HorizontalAlignment="Center" FontSize="14" />
+                <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,8,0,0"
+                           Foreground="{DynamicResource WeakFg}" LineHeight="20" />
+            </StackPanel>
+        </Grid>
+    </DockPanel>
+</Window>

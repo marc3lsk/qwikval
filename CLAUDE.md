@@ -1,83 +1,74 @@
 # qwikval – notes for agents
 
-Native Rust (egui/eframe 0.37, Rust 2024) **Windows** tray utility: remembers every single-line text copied anywhere
-(clipboard history) and values saved with a global hotkey, then
-bring the window up from anywhere with another hotkey, search and copy a value to the clipboard. Lines of watched text
-files are searched too (shown with ±N lines of context). Sister project of `c:\_work\mavyex` (same look, same scripts).
-User-facing docs are in `README.md`. The user writes Slovak; answer in Slovak, keep code/comments/docs in English.
+**Windows** tray utility in C# / WPF on **.NET 10**. It remembers every single-line text copied anywhere (clipboard
+history) and values saved with a global hotkey. Another hotkey brings the window up from anywhere to search a value
+and copy it with one click. User-facing docs are in `README.md`.
+The user writes Slovak; answer in Slovak, keep code/comments/docs in English.
+
+History: versions ≤ 0.1 were Rust/egui (git history before the .NET rewrite) and also searched watched files. The
+user dropped that on purpose: **values are single-line, no file features**. `data.json` stayed compatible
+(snake_case JSON).
 
 ## Commands
-- `cargo build` / `cargo test` (12 tests: search, store incl. history trim, files incl. JSON unescape, clipboard single-line filter, hotkey parsing). `.\dev.ps1` (-Release, -Watch),
-  `.\bump-version.ps1`, `.\release.ps1 -Bundle exe|setup|zip|all` (outputs to `release\`, git-ignored).
-- **Kill the running app before building** (`taskkill /F /IM qwikval.exe`), otherwise the exe is locked.
-- `QWIKVAL_HOME=<dir>` makes the app use another data folder – use it for every live test, never the user's
-  `%APPDATA%\qwikval`.
+- `dotnet build qwikval.slnx`, `dotnet test qwikval.slnx` (16 tests in `tests/QwikVal.Tests`: query, store incl.
+  history trim + Rust-format compatibility, hotkey parsing, single-line filter).
+- `.\dev.ps1` (-Watch, -DataDir), `.\bump-version.ps1` (`<Version>` in the csproj), `.\release.ps1 -Bundle exe|setup|zip|all
+  [-SelfContained]` (single-file publish → `release\`, git-ignored).
+- `nuget.config` clears the machine's package sources (a company feed in the global config is often unreachable).
+- A running `qwikval.exe` from `src\QwikVal\bin` locks the build output: stop it first. The **installed** qwikval
+  (`%LOCALAPPDATA%\Programs\qwikval`) is the user's real one: never kill it without asking.
 
-## Source map (`src/`)
+## Source map (`src/QwikVal/`)
 | File | Role |
 |---|---|
-| `main.rs` | entry: `--install/--uninstall`, `*_setup.exe` wizard, `--background` (start hidden, used by autostart), single-instance check, eframe options (always on top, no taskbar button) |
-| `app.rs` | `App` state and all UI: search box, result list, edit dialog, settings window, tray icon, hotkey + tray handlers, theme/style |
-| `store.rs` | persisted state `data.json` (items, watched files, hotkeys, options); atomic save after every change |
-| `search.rs` | `Query`: whitespace-separated terms (`"quoted"` = one term), all must be substrings (case-insensitive); `highlights` |
-| `files.rs` | `Watcher`: background thread polls mtime/size every 1 s, re-reads changed files (UTF-8/UTF-16 BOM, max 20 MB, binary skipped) |
-| `clipwatch.rs` | clipboard history: thread polls `GetClipboardSequenceNumber` (400 ms), stores single-line text (`Store::add_auto`), skips own copies (`own_seq`) and private copies of password managers |
-| `hotkey.rs` | parses `"Win+Alt+V"` style strings into `global_hotkey::HotKey` |
-| `win.rs` | Win32: show/hide/foreground, previous-window restore, `SendInput` Ctrl+V, single instance (mutex + `FindWindowW`), autostart (HKCU Run) |
-| `install.rs` | per-user installer like mavyex's (copy to `%LOCALAPPDATA%\Programs\qwikval`, Apps & features, Start menu, autostart re-pointed to the installed exe; kills other `qwikval.exe` first; no PATH). **Never run on the user's machine / untested** |
-| `icon_draw.rs`, `build.rs` | generated "Q" icon (window, tray, embedded in the exe via build.rs) |
+| `Program.cs` | `Main`: `--install/--uninstall`, `*_setup.exe` wizard, single instance, `--background`, `Application` (no App.xaml), crash.log |
+| `Core/Store.cs` | `Item`, `Store` (JSON load/save, `AddValue` explicit, `AddAuto` history, `TrimHistory`, `Search` order) |
+| `Core/Query.cs` | terms (all must match, `"quoted"` = one term), `Highlights` |
+| `Core/Hotkey.cs` | `"Win+Alt+V"` → RegisterHotKey modifiers / VK |
+| `Core/ClipText.cs` | `SingleLine` filter (trim, no line breaks, ≤ 1000 chars), `Ago` ("5m") |
+| `Native/Win32.cs` | all P/Invoke |
+| `Native/Hotkeys.cs`, `Tray.cs` | RegisterHotKey on the main HWND; Shell_NotifyIcon + Win32 popup menu (re-added on TaskbarCreated) |
+| `Native/ClipboardAccess.cs` | get/set with retries, `OwnSeq` (own copies are not recorded), password-manager privacy flags |
+| `Native/WindowFocus.cs` | remember/restore the previous foreground window, force foreground, move to the cursor's monitor, SendInput Ctrl+V |
+| `Native/SingleInstance.cs` | mutex per user (+ hash of QWIKVAL_HOME); a 2nd start posts the registered message `qwikval-show` |
+| `Native/Autostart.cs`, `Installer.cs` | HKCU Run; per-user installer like mavyex's (no PATH). **Installer never run on the user's machine / untested** |
+| `UI/MainWindow.xaml(.cs)` | the launcher window + all logic: message hook (WM_HOTKEY, WM_CLIPBOARDUPDATE, tray, show message), list, keys, toast/undo |
+| `UI/EditWindow`, `UI/SettingsWindow` | modal edit dialog; settings window (owned by the main window, changes apply immediately) |
+| `UI/Styles.xaml`, `UI/Theme.cs` | flat mavyex look; colours are DynamicResources swapped by `Theme.Apply` (System follows the Windows app theme), dark title bar via DWM |
+| `Assets/qwikval.ico` | app / tray / window icon (dark rounded square, blue "Q"), generated by `python -I tools/make_icon.py` – edit the script, not the .ico |
+| `UI/Controls.cs` | `HighlightText` (TextBlock with marked terms), `Icons` (vector icons for the top buttons), `RowVm` |
 
 ## Architecture rules
-- **Hidden window = no frames.** eframe does not call `ui()` while the window is hidden. Everything that must happen
-  while hidden runs in the hotkey/tray handlers (main thread, between frames): they call `win::show()` themselves
-  and send an `Ev` over the channel; the UI applies it on the next frame. Never rely on `request_repaint` to wake a
-  hidden window.
-- **Store is `Arc<Mutex<Store>>`.** The UI locks it for the whole frame; the save-hotkey handler uses `try_lock`
-  (falls back to `Ev::SaveLater`). Never block on the lock inside a handler.
-- Every mutation calls `App::changed()` (bumps `rev` → results are recomputed, `dirty` → saved at the end of the frame).
-  `recompute` caches on (query, rev, watcher version, clipwatch rev).
-- **Hiding** always goes through `App::hide()` (clears the query, closes the settings window, `win::hide`). With
-  `restore_prev` the window that was active before `win::show()` gets the focus back (needed for Ctrl+Enter paste).
-- **Settings** is a separate OS window (`show_viewport_immediate`, always on top). It is drawn from the main window's
-  frame, so it is closed whenever the main window hides; hide-on-blur is suspended while it (or a dialog) is open.
-- Keyboard in the main window: `handle_keys` consumes list keys before the search box is drawn; the search box keeps
-  focus whenever no dialog/settings is open. Delete is **Shift+Del** (plain Del edits the search text).
-- The close button only hides (`CancelClose`). Real quit = tray menu / settings "Quit": drops the tray icon
-  (thread-local `TRAY`) and `process::exit(0)` – the data is already saved.
-- **Selectable rows:** each row is `ui.scope_builder(UiBuilder::new().sense(Sense::click()))` – the row's click sense
-  sits *behind* its labels, so labels (`selectable(true)`) get drags = text selection, and egui's
-  `LabelSelectionState` copies on Ctrl+C (the focused search TextEdit ignores Copy without its own selection).
-  A press anywhere in the row (also on a label) makes it the current row; a *click* on `row.response.union(labels)`
-  copies and hides (a drag on a label is a selection, not a click); the context menu uses the same union. Do not go back to `ui.interact` *after* drawing the row – that covers the labels.
-- **JSON files** (`files::is_json`): lines are run through `json_unescape_line` at load time, so display, search,
-  Enter-copy and selection-copy all see the unescaped text (`\n` inside a string becomes a real line break).
-- Top bar buttons are vector icons (`icon_button`/`Icon`), not font glyphs – glyphs never center well.
-- **Clipboard history and item indices:** the UI holds item indices (`Hit::Item(i)`, `Dialog::Edit { idx }`, undo).
-  Background code (clip watcher, save-hotkey handler) may only *append* items or update them in place – never remove
-  or reorder. Removing happens in the UI thread: `Store::trim_history` (oldest `auto` items without note/pin beyond
-  `history_limit`) runs at the start of a frame and only while no dialog is open. `add_value` (explicit save) clears
-  `auto`, so explicitly saved values are never trimmed. Copies made by qwikval itself set `clip.own_seq` and are ignored.
-- Item rows have a vector × delete button (`x_button`) and an age label (`ago`); list order is pinned first, then
-  `max(used, added)` descending.
-- Default hotkeys `Win+Alt+V` (show/hide) and `Win+Alt+C` (save clipboard). Do not suggest Ctrl+Alt combos: on Slovak
-  layouts Ctrl+Alt = AltGr (AltGr+V types `@`).
+- Everything runs on the WPF UI thread. The main window's HWND exists from start (`EnsureHandle` in `Program`) and
+  receives hotkeys, clipboard updates and tray messages even while hidden. Work triggered from the message hook that
+  can open dialogs goes through `Dispatcher.BeginInvoke` (no nested message loops inside the hook).
+- Show/hide only via `MainWindow.ShowMain()` / `HideMain(restorePrev)`. Hiding clears the search and closes Settings.
+  With `restorePrev` the previous foreground window gets the focus back (needed for Ctrl+Enter paste).
+- Hide-on-blur (`Deactivated`) is suspended while a dialog or Settings is open and for 400 ms after showing.
+- Every store change → `SaveStore()` (atomic write) → `Refresh(keepSelection)`. Rows hold `Item` references, not
+  indices, so history trimming can happen any time.
+- Clipboard history: WM_CLIPBOARDUPDATE → 60 ms timer → skip own copies (`ClipboardAccess.OwnSeq`), private copies
+  and multi-line text → `Store.AddAuto` + `TrimHistory`. `AddValue` (explicit save) clears `Item.Auto`, so such values
+  are never trimmed; neither are values with a note or a pin.
+- A row click copies (Border `MouseLeftButtonUp`); the × is a Button, which marks the event handled. The list and
+  its items are not focusable: the search box keeps the keyboard focus; window `PreviewKeyDown` handles list keys.
+- Default hotkeys `Win+Alt+V` / `Win+Alt+C`. Do not suggest Ctrl+Alt combos: on Slovak layouts Ctrl+Alt = AltGr.
 
 ## Gotchas / workflow
-- Bash tool: heredocs with quotes or backslashes get mangled. For non-trivial edits write a script file with the Write
-  tool and run `python -I script.py`, or use Edit.
-- egui 0.37: `App::ui(&mut self, ui, frame)`, panels take `ui` (`egui::Panel::bottom(..).show(ui, ..)`),
-  `Ui::id` is deprecated (`scope_id`). muda's `MenuEvent::set_event_handler` takes `Option<Arc<dyn Fn>>`;
-  tray-icon's `TrayIconEvent::set_event_handler` takes a plain closure. `Modifiers::SUPER` is deprecated → `META` (= Win).
-- Live testing: screenshot only the qwikval window (PrintWindow, find it with `FindWindowW(NULL, "qwikval")` –
-  in PowerShell pass `[NullString]::Value`, `$null` becomes `""`). Hide-on-blur hides the window as soon as another
-  window gets focus, which makes later screenshots black – expected. Temporary demo hooks must be removed (grep `DEMO`).
-- Tested live: window rendering (light/dark), file search with context + highlight, live file reload, single-instance
-  re-show of a hidden window, settings window, hotkey registration (status "active").
-  Mouse/keyboard input cannot be simulated with PostMessage (winit ignores posted mouse messages and reads Ctrl
-  from the real keyboard state) – real input tests are up to the user.
-  Clipboard history capture was tested live (Set-Clipboard: single lines stored newest first, multi-line skipped).
-  **Not exercised yet:** password-manager exclusion flags, mouse text selection + Ctrl+C in the list, actually pressing the global hotkeys, tray menu/click, copy → focus restore, Ctrl+Enter paste,
-  save-hotkey note dialog, autostart registry write.
+- WPF + `InvariantGlobalization` crashes (TextBox caret needs the input language culture) – do not enable it.
+- WPF leaves `System.IO` out of implicit usings: `GlobalUsings.cs` adds it and aliases `Path` to `System.IO.Path`;
+  use `System.Windows.Shapes.Path` explicitly (`ShapePath` alias in Controls.cs).
+- Bash tool heredocs mangle backslashes/escapes: for non-trivial edits use the Edit tool or a script file.
+- Live testing: run a test instance with `QWIKVAL_HOME=<scratch dir>` (own mutex, title `qwikval [<folder>]`), set
+  `hide_on_blur: false` in its data.json. WPF renders with DirectX, so PrintWindow gives black: capture the window
+  rectangle from the screen (window is topmost). Drive it with **UI Automation** (ValuePattern on `Search`,
+  InvokePattern on `AddButton`/`SettingsButton`/`ThemeButton`) – PostMessage input does not work. Clipboard tests
+  overwrite the user's clipboard: save and restore it, then delete the test data (it may contain the user's clipboard).
+- Tested live: list rendering (dark/light), search + highlight, theme toggle, Settings window, New value dialog,
+  clipboard history capture (single lines recorded newest first, multi-line skipped), memory (release: ~75–90 MB
+  private vs ~295 MB for the Rust/wgpu version).
+  **Not exercised yet:** pressing the global hotkeys, tray menu/click, row click → copy + focus restore, Ctrl+Enter
+  paste, save-hotkey note flow, password-manager flags, installer, autostart write.
 
 ## Ideas not done
 See `ROADMAP.md`.

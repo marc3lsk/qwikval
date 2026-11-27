@@ -1,0 +1,21 @@
+<Window x:Class="QwikVal.UI.EditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource BaseWindow}"
+        Title="Edit value" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Topmost="True" ShowInTaskbar="False">
+    <StackPanel Margin="16,14,16,16">
+        <TextBlock x:Name="FromHotkeyHint" Foreground="{DynamicResource WeakFg}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Saved from the clipboard. Add a note so you can find it later (optional)." Visibility="Collapsed" />
+        <TextBlock Text="Value" Margin="0,0,0,4" />
+        <TextBox x:Name="ValueBox" FontFamily="Consolas" Height="30" />
+        <TextBlock Text="Note (searched too)" Margin="0,12,0,4" />
+        <TextBox x:Name="NoteBox" Height="30" Tag="e.g. prod API key" />
+        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+            <Button Content="Save" Style="{StaticResource AccentButton}" IsDefault="True" Click="Save_Click" MinWidth="80" />
+            <Button Content="Cancel" IsCancel="True" Margin="8,0,0,0" MinWidth="80" />
+            <TextBlock Text="Enter saves · Esc cancels" ToolTip="An empty value deletes it." Foreground="{DynamicResource WeakFg}"
+                       VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+    </StackPanel>
+</Window>

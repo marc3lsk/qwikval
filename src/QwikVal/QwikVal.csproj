@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>QwikVal</RootNamespace>
+    <!-- exe name stays qwikval.exe: installer, taskkill and autostart rely on it -->
+    <AssemblyName>qwikval</AssemblyName>
+    <Version>0.2.0</Version>
+    <Product>qwikval</Product>
+    <Description>qwikval quick value search</Description>
+    <ApplicationIcon>Assets\qwikval.ico</ApplicationIcon>
+    <StartupObject>QwikVal.Program</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\qwikval.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QwikVal.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,3 +1,6 @@
-/target
+bin/
+obj/
 /release
+/.vs
+*.user
 *.log

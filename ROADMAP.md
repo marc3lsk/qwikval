@@ -1,11 +1,9 @@
 # Roadmap / ideas
 
-- Save the *selected* text with one hotkey (send Ctrl+C after the user releases the hotkey modifiers, then read the clipboard).
-- Encrypt `data.json` with DPAPI (`CryptProtectData`, per user) and optionally mask values marked as secret.
-- Watch folders / globs (`C:\notes\*.md`), not only single files.
-- Fuzzy matching (reuse `search.rs` from mavyex) with ranking; currently all terms must be substrings.
-- Merge overlapping context blocks of neighbouring matches in one file.
-- Copy only part of a file line, e.g. the value after `=` / `:` (Alt+Enter).
+- Show the window on triple Shift (low-level keyboard hook; does not work while an elevated window is in front).
+- Encrypt `data.json` with DPAPI (`ProtectedData`, per user) and optionally mask values marked as secret.
+- Fuzzy matching with ranking; currently all terms must be substrings.
 - Remember window size / position across restarts.
-- Tags / folders for saved values; import / export.
-- Images in the clipboard.
+- Trim the working set when the window hides (cosmetic: lower number in Task Manager).
+- Import paths from mavyex (`%APPDATA%\mavyex\state.json`) as a Settings button.
+- Tags / groups for saved values; import / export.
