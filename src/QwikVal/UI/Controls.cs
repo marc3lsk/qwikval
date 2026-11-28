@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Shape = System.Windows.Shapes.Shape;
@@ -9,11 +10,118 @@ using QwikVal.Core;
 
 namespace QwikVal.UI;
 
-/// <summary>TextBlock that marks the query terms in <see cref="Source"/> (HlFg / HlBg).</summary>
+/// <summary>TextBlock that marks the query terms in <see cref="Source"/> (HlFg / HlBg). With <see cref="Selectable"/>,
+/// dragging the mouse over it selects part of the text (one selection app-wide, see <see cref="Selected"/>); a plain
+/// click without dragging is left to the row (copy the whole value).</summary>
 public sealed class HighlightText : TextBlock
 {
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
-        nameof(Source), typeof(string), typeof(HighlightText), new PropertyMetadata("", (d, _) => ((HighlightText)d).Rebuild()));
+        nameof(Source), typeof(string), typeof(HighlightText), new PropertyMetadata("", (d, _) =>
+        {
+            var h = (HighlightText)d;
+            if (Selected == h) Selected = null; // recycled container: the selection belonged to the old value
+            h.sel = (0, 0);
+            h.Rebuild();
+        }));
+
+    public static readonly DependencyProperty SelectableProperty = DependencyProperty.Register(
+        nameof(Selectable), typeof(bool), typeof(HighlightText), new PropertyMetadata(false));
+
+    public bool Selectable
+    {
+        get => (bool)GetValue(SelectableProperty);
+        set => SetValue(SelectableProperty, value);
+    }
+
+    /// <summary>The control that holds the current text selection, if any.</summary>
+    public static HighlightText? Selected { get; private set; }
+
+    /// <summary>Selected text of <see cref="Selected"/>, or null.</summary>
+    public static string? SelectedText =>
+        Selected is { } h && h.sel.Len > 0 ? (h.Source ?? "").Substring(h.sel.Start, h.sel.Len) : null;
+
+    public static void ClearSelection()
+    {
+        var h = Selected;
+        Selected = null;
+        if (h != null && h.sel.Len > 0)
+        {
+            h.sel = (0, 0);
+            h.Rebuild();
+        }
+    }
+
+    private (int Start, int Len) sel;
+    private int anchor = -1;
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (!Selectable || e.ClickCount != 1) return;
+        ClearSelection();
+        anchor = IndexAt(e.GetPosition(this));
+        // select the row ourselves and keep the mouse: the ListBox must not capture it for its own drag selection
+        if (ItemsControl.ContainerFromElement(null, this) is ListBoxItem item) item.IsSelected = true;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (anchor < 0 || !IsMouseCaptured) return;
+        int i = IndexAt(e.GetPosition(this));
+        var s = (Math.Min(anchor, i), Math.Abs(anchor - i));
+        if (s == sel) return;
+        sel = s;
+        Selected = sel.Item2 > 0 ? this : null;
+        Rebuild();
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        bool dragged = anchor >= 0 && sel.Len > 0;
+        anchor = -1;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        base.OnMouseLeftButtonUp(e);
+        if (dragged) e.Handled = true; // text was selected: the row must not copy the whole value
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        anchor = -1;
+    }
+
+    /// <summary>Caret index (0..length) nearest to a point; the text is a single left-to-right line.</summary>
+    private int IndexAt(Point p)
+    {
+        int len = (Source ?? "").Length;
+        int lo = 0, hi = len;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            var a = PointerAt(mid);
+            var b = PointerAt(mid + 1);
+            if (a == null || b == null) break;
+            double center = (a.GetCharacterRect(LogicalDirection.Forward).Left + b.GetCharacterRect(LogicalDirection.Backward).Left) / 2;
+            if (p.X > center) lo = mid + 1; else hi = mid;
+        }
+        return Math.Clamp(lo, 0, len);
+    }
+
+    /// <summary>TextPointer before the character at <paramref name="index"/> (runs are tagged with their start index).</summary>
+    private TextPointer? PointerAt(int index)
+    {
+        Run? last = null;
+        foreach (var inline in Inlines)
+        {
+            if (inline is not Run r || r.Tag is not int start) continue;
+            if (index < start + r.Text.Length) return r.ContentStart.GetPositionAtOffset(Math.Max(0, index - start));
+            last = r;
+        }
+        return last?.ContentEnd;
+    }
 
     public static readonly DependencyProperty QueryProperty = DependencyProperty.Register(
         nameof(Query), typeof(Query), typeof(HighlightText), new PropertyMetadata(Core.Query.Empty, (d, _) => ((HighlightText)d).Rebuild()));
@@ -34,17 +142,30 @@ public sealed class HighlightText : TextBlock
     {
         Inlines.Clear();
         var text = Source ?? "";
-        int pos = 0;
+        // per character: 0 plain, 1 query match, 2 selected (wins over the match)
+        var kind = new byte[text.Length];
         foreach (var (start, len) in (Query ?? Core.Query.Empty).Highlights(text))
+            for (int i = start; i < start + len && i < kind.Length; i++) kind[i] = 1;
+        for (int i = sel.Start; i < sel.Start + sel.Len && i < kind.Length; i++) kind[i] = 2;
+        int pos = 0;
+        while (pos < text.Length)
         {
-            if (start > pos) Inlines.Add(new Run(text[pos..start]));
-            var mark = new Run(text.Substring(start, len));
-            mark.SetResourceReference(TextElement.ForegroundProperty, "HlFg");
-            mark.SetResourceReference(TextElement.BackgroundProperty, "HlBg");
-            Inlines.Add(mark);
-            pos = start + len;
+            int end = pos;
+            while (end < text.Length && kind[end] == kind[pos]) end++;
+            var run = new Run(text[pos..end]) { Tag = pos };
+            if (kind[pos] == 1)
+            {
+                run.SetResourceReference(TextElement.ForegroundProperty, "HlFg");
+                run.SetResourceReference(TextElement.BackgroundProperty, "HlBg");
+            }
+            else if (kind[pos] == 2)
+            {
+                run.Foreground = Brushes.White;
+                run.SetResourceReference(TextElement.BackgroundProperty, "AccentFill");
+            }
+            Inlines.Add(run);
+            pos = end;
         }
-        if (pos < text.Length) Inlines.Add(new Run(text[pos..]));
     }
 }
 

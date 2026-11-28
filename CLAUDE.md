@@ -50,7 +50,10 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
 - Clipboard history: WM_CLIPBOARDUPDATE → 60 ms timer → skip own copies (`ClipboardAccess.OwnSeq`), private copies
   and multi-line text → `Store.AddAuto` + `TrimHistory`. `AddValue` (explicit save) clears `Item.Auto`, so such values
   are never trimmed; neither are values with a note or a pin.
-- A row click copies (Border `MouseLeftButtonUp`); the × is a Button, which marks the event handled. The list and
+- A row click copies (Border `MouseLeftButtonUp`); the × is a Button, which marks the event handled. The value's
+  `HighlightText` (`Selectable`) selects text on mouse drag: it selects the row itself, captures the mouse (so the
+  ListBox does not) and marks the button-up handled only after a real drag. One selection app-wide
+  (`HighlightText.Selected`), cleared on `Refresh`; Ctrl+C copies it when the search box has no selection. The list and
   its items are not focusable: the search box keeps the keyboard focus; window `PreviewKeyDown` handles list keys.
 - Default hotkeys `Win+Alt+V` / `Win+Alt+C`. Do not suggest Ctrl+Alt combos: on Slovak layouts Ctrl+Alt = AltGr.
 
@@ -65,7 +68,8 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
   InvokePattern on `AddButton`/`SettingsButton`/`ThemeButton`) – PostMessage input does not work. Clipboard tests
   overwrite the user's clipboard: save and restore it, then delete the test data (it may contain the user's clipboard).
 - Tested live: list rendering (dark/light), search + highlight, theme toggle, Settings window, New value dialog,
-  clipboard history capture (single lines recorded newest first, multi-line skipped), memory (release: ~75–90 MB
+  clipboard history capture (single lines recorded newest first, multi-line skipped), value text selection by a real
+  mouse drag (SendInput) + Ctrl+C, plain row click → copy whole value + hide, memory (release: ~75–90 MB
   private vs ~295 MB for the Rust/wgpu version).
   **Not exercised yet:** pressing the global hotkeys, tray menu/click, row click → copy + focus restore, Ctrl+Enter
   paste, save-hotkey note flow, password-manager flags, installer, autostart write.

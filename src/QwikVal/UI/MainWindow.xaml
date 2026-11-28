@@ -27,7 +27,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ui:HighlightText Source="{Binding Value}" Query="{Binding Query}" FontSize="13.5"
+                    <ui:HighlightText Source="{Binding Value}" Query="{Binding Query}" FontSize="13.5" Selectable="True" Cursor="IBeam"
                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <ui:HighlightText Grid.Column="1" Source="{Binding Note}" Query="{Binding Query}" FontSize="12"
                                       Foreground="{DynamicResource WeakFg}" MaxWidth="260" Margin="14,0,0,0"

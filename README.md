@@ -24,6 +24,7 @@ ignoring case. Use `"two words"` to search for a phrase.
 |---|---|
 | ↑ ↓ PgUp PgDn | move in the list |
 | Enter / click on a row | copy and hide |
+| drag over a value, then Ctrl+C | copy only the selected part (the window stays open, Esc clears the selection) |
 | Ctrl+Enter | copy, hide and paste into the previous window |
 | F2 | edit value and note |
 | Ctrl+P | pin / unpin (pinned values stay on top) |

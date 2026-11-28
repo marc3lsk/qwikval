@@ -153,6 +153,7 @@ public partial class MainWindow : Window
 
     private void Refresh(bool keepSelection)
     {
+        HighlightText.ClearSelection();
         var selected = keepSelection ? (List.SelectedItem as RowVm)?.Item : null;
         var q = Query.Parse(Search.Text);
         long now = Store.Now();
@@ -214,8 +215,14 @@ public partial class MainWindow : Window
             case Key.P when mods == ModifierKeys.Control: Do(Act.Pin, cur); break;
             case Key.N when mods == ModifierKeys.Control: NewValue(); break;
             case Key.OemComma when mods == ModifierKeys.Control: OpenSettings(); break;
+            // text selected in a value (mouse drag) and none in the search box: copy just that part, stay open
+            case Key.C when mods == ModifierKeys.Control && Search.SelectionLength == 0 && HighlightText.SelectedText is { } part:
+                if (ClipboardAccess.SetText(part)) Toast($"Copied \"{(part.Length > 40 ? part[..40] + "…" : part)}\"");
+                else Toast("Clipboard is busy – try again");
+                break;
             case Key.Escape:
-                if (Search.Text.Length > 0) Search.Text = "";
+                if (HighlightText.Selected != null) HighlightText.ClearSelection();
+                else if (Search.Text.Length > 0) Search.Text = "";
                 else HideMain(true);
                 break;
             default: handled = false; break;
