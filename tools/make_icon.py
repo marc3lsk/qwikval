@@ -1,9 +1,9 @@
-"""Generates src/QwikVal/Assets/qwikval.ico: a dark rounded square with an accent-blue "Q" (ring + diagonal tail).
+"""Generates src/QwikVal/Assets/qwikval.ico: a blue rounded square with a yellow magnifier (ring + diagonal handle).
 Run:  python -I tools/make_icon.py   (no dependencies; PNG images inside the .ico)."""
 import math, os, struct, zlib
 
-BG = (34, 36, 42)        # dark
-FG = (76, 139, 245)      # accent blue (same as the app)
+BG = (28, 86, 200)       # deep blue (darker than the app accent, so the yellow stands out)
+FG = (255, 206, 38)      # yellow
 SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 SS = 4                   # supersampling per axis
 
