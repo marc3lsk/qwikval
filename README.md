@@ -15,6 +15,12 @@ A tiny Windows tray app for single-line values you need again and again: paths, 
 Only the last 300 automatically recorded values are kept (configurable). Values saved with Win+Alt+C, values with a
 note and pinned values are never dropped.
 
+## Columns
+A value can have several columns, e.g. a login and a password. They are shown side by side in one row and each is
+copied on its own: click a column, or move to it with Tab / Shift+Tab and press Enter. The right-click menu also
+copies all columns, separated by tabs. Add columns with **+ Column** in the edit dialog (F2). A copied text with tabs
+(a spreadsheet row) is split into columns automatically.
+
 ## Search
 Type words separated by spaces. A value (or its note) matches when it contains **all** of them, in any order and
 ignoring case. Use `"two words"` to search for a phrase.
@@ -23,7 +29,8 @@ ignoring case. Use `"two words"` to search for a phrase.
 | Key | Action |
 |---|---|
 | ↑ ↓ PgUp PgDn | move in the list |
-| Enter / click on a row | copy and hide |
+| Enter / click on a row | copy and hide (for a value with columns: the active column) |
+| Tab / Shift+Tab, → / ← at the end / start of the search text | next / previous column |
 | drag over a value, then Ctrl+C | copy only the selected part (the window stays open, Esc clears the selection) |
 | Ctrl+Enter | copy, hide and paste into the previous window |
 | F2 | edit value and note |

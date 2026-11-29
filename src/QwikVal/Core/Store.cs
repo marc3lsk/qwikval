@@ -6,7 +6,13 @@ namespace QwikVal.Core;
 /// <summary>One saved value. JSON field names match the old Rust version (snake_case), so data.json stays compatible.</summary>
 public sealed class Item
 {
+    /// <summary>The whole value. With <see cref="Columns"/> it is the columns joined with a tab (search, duplicates,
+    /// "copy all columns", older versions).</summary>
     public string Value { get; set; } = "";
+    /// <summary>Two or more columns (e.g. login, password), each copied on its own; null = a plain one-column value.
+    /// Change only via <see cref="SetColumns"/>, which keeps <see cref="Value"/> in sync.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Columns { get; set; }
     public string Note { get; set; } = "";
     public bool Pinned { get; set; }
     /// <summary>Unix seconds.</summary>
@@ -20,6 +26,25 @@ public sealed class Item
 
     [JsonIgnore] public long Recency => Math.Max(Used, Added);
     [JsonIgnore] public bool Disposable => Auto && !Pinned && Note.Length == 0;
+
+    /// <summary>The columns to show / copy: <see cref="Columns"/>, or just <see cref="Value"/>.</summary>
+    [JsonIgnore] public IReadOnlyList<string> Cols => Columns is { Count: > 1 } c ? c : [Value];
+
+    /// <summary>Sets the columns (trimmed, empty ones dropped); one column = plain value.</summary>
+    public void SetColumns(IEnumerable<string> cols)
+    {
+        var c = cols.Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+        Columns = c.Count > 1 ? c : null;
+        Value = string.Join('\t', c);
+    }
+
+    /// <summary>A tab separates columns (a pasted spreadsheet row, old "login⇥password" values).</summary>
+    public void SplitTabs()
+    {
+        if (Columns is { Count: > 1 }) SetColumns(Columns);
+        else if (Value.Contains('\t')) SetColumns(Value.Split('\t'));
+        else Columns = null;
+    }
 
     public Item Clone() => (Item)MemberwiseClone();
 }
@@ -65,7 +90,9 @@ public sealed class Store
         if (!File.Exists(file)) return new Store();
         try
         {
-            return JsonSerializer.Deserialize<Store>(File.ReadAllText(file), Json) ?? new Store();
+            var s = JsonSerializer.Deserialize<Store>(File.ReadAllText(file), Json) ?? new Store();
+            s.Normalize();
+            return s;
         }
         catch (Exception)
         {
@@ -83,9 +110,37 @@ public sealed class Store
         File.Move(tmp, DataFile(), overwrite: true);
     }
 
-    /// <summary>Adds a value explicitly, or moves an identical one to the top (no duplicates). Returns its index.</summary>
+    /// <summary>After loading: values with a tab become columns, columns and value are in sync, and values that
+    /// became equal that way are merged (the first one stays, notes are joined).</summary>
+    public void Normalize()
+    {
+        foreach (var it in Items) it.SplitTabs();
+        var seen = new Dictionary<string, Item>();
+        Items.RemoveAll(it =>
+        {
+            if (!seen.TryGetValue(it.Value, out var first))
+            {
+                seen[it.Value] = it;
+                return false;
+            }
+            if (it.Note.Length > 0 && !first.Note.Contains(it.Note))
+                first.Note = first.Note.Length > 0 ? first.Note + " | " + it.Note : it.Note;
+            first.Pinned |= it.Pinned;
+            first.Auto &= it.Auto;
+            first.Added = Math.Max(first.Added, it.Added);
+            first.Used = Math.Max(first.Used, it.Used);
+            first.Uses += it.Uses;
+            return true;
+        });
+    }
+
+    /// <summary>Adds a value explicitly (a tab separates columns), or moves an identical one to the top (no
+    /// duplicates). Returns its index.</summary>
     public int AddValue(string value, string note)
     {
+        var probe = new Item { Value = value };
+        probe.SplitTabs();
+        value = probe.Value;
         int i = Items.FindIndex(it => it.Value == value);
         if (i >= 0)
         {
@@ -95,16 +150,20 @@ public sealed class Store
             if (note.Length > 0) it.Note = note;
             return i;
         }
-        Items.Add(new Item { Value = value, Note = note, Added = Now() });
+        probe.Note = note;
+        probe.Added = Now();
+        Items.Add(probe);
         return Items.Count - 1;
     }
 
     /// <summary>Clipboard history: a new auto item, or an existing one moved to the top.</summary>
     public void AddAuto(string value)
     {
-        var it = Items.Find(x => x.Value == value);
+        var probe = new Item { Value = value, Added = Now(), Auto = true };
+        probe.SplitTabs();
+        var it = Items.Find(x => x.Value == probe.Value);
         if (it != null) { it.Added = Now(); return; }
-        Items.Add(new Item { Value = value, Added = Now(), Auto = true });
+        Items.Add(probe);
     }
 
     /// <summary>Drops the oldest auto items without note / pin beyond <see cref="HistoryLimit"/>. True when something was removed.</summary>

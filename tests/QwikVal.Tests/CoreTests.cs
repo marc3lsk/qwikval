@@ -111,6 +111,51 @@ public class StoreTests
         Assert.True(s.CaptureClipboard);
         Assert.Equal(300, s.HistoryLimit);
     }
+
+    [Fact]
+    public void TabValuesBecomeColumnsOnLoadAndRoundTrip()
+    {
+        var s = JsonSerializer.Deserialize<Store>(
+            """{"items":[{"value":"cofidis\tC.ofidis","note":"cofidis login + pass"},{"value":"plain"},{"value":"a\t\tb "}]}""", Store.Json)!;
+        s.Normalize();
+        Assert.Equal(["cofidis", "C.ofidis"], s.Items[0].Columns!);
+        Assert.Equal("cofidis\tC.ofidis", s.Items[0].Value);
+        Assert.Null(s.Items[1].Columns);
+        Assert.Equal(["plain"], s.Items[1].Cols);
+        Assert.Equal("a\tb", s.Items[2].Value); // empty columns dropped, trimmed
+
+        var json = JsonSerializer.Serialize(s, Store.Json);
+        Assert.Contains("\"columns\"", json);
+        Assert.DoesNotContain("\"columns\": null", json);
+        var back = JsonSerializer.Deserialize<Store>(json, Store.Json)!;
+        back.Normalize();
+        Assert.Equal(["cofidis", "C.ofidis"], back.Items[0].Columns!);
+    }
+
+    [Fact]
+    public void NormalizeMergesValuesThatBecameEqual()
+    {
+        var s = new Store();
+        s.Items.Add(new Item { Value = "u\tp", Note = "one", Auto = true });
+        s.Items.Add(new Item { Value = "u\t p", Note = "two", Pinned = true });
+        s.Normalize();
+        var it = Assert.Single(s.Items);
+        Assert.Equal("one | two", it.Note);
+        Assert.True(it.Pinned);
+        Assert.False(it.Auto);
+    }
+
+    [Fact]
+    public void AddValueAndAddAutoSplitTabs()
+    {
+        var s = new Store();
+        int i = s.AddValue("login\tpass", "n");
+        Assert.Equal(["login", "pass"], s.Items[i].Columns!);
+        Assert.Equal(i, s.AddValue("login\t pass", ""));
+        s.AddAuto("x\ty");
+        Assert.Equal(["x", "y"], s.Items[^1].Columns!);
+        Assert.Equal(2, s.Items.Count);
+    }
 }
 
 public class HotkeyTests

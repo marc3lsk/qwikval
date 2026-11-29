@@ -20,6 +20,9 @@ public partial class MainWindow : Window
     private IntPtr hwnd;
     private Tray? tray;
     private List<RowVm> rows = [];
+    /// <summary>Active column (Tab / Shift+Tab, click): kept while moving between rows, clamped per row.</summary>
+    private int col;
+    private RowVm? activeRow;
     private DateTime blurGrace = DateTime.MinValue;
     private int dialogs; // open modal dialogs (edit)
     private SettingsWindow? settings;
@@ -37,6 +40,7 @@ public partial class MainWindow : Window
         SettingsButton.Content = Icons.Make(Icons.Kind.Gear);
         UpdateThemeButton();
         PreviewKeyDown += OnKeys;
+        List.SelectionChanged += (_, _) => UpdateActiveColumn();
         Deactivated += OnDeactivated;
         Closing += (_, e) =>
         {
@@ -182,7 +186,28 @@ public partial class MainWindow : Window
             }
         }
         else Empty.Visibility = Visibility.Collapsed;
+        UpdateActiveColumn();
         UpdateStatus();
+    }
+
+    private static int ColOf(RowVm row, int c) => Math.Clamp(c, 0, row.Columns.Count - 1);
+
+    /// <summary>Marks the active column of the selected row (the frame drawn around that cell).</summary>
+    private void UpdateActiveColumn()
+    {
+        if (activeRow != null)
+            foreach (var c in activeRow.Columns) c.IsActive = false;
+        activeRow = List.SelectedItem as RowVm;
+        if (activeRow != null) activeRow.Columns[ColOf(activeRow, col)].IsActive = true;
+    }
+
+    /// <summary>Moves the active column of the selected row. False when it has a single column.</summary>
+    private bool MoveCol(int delta)
+    {
+        if (List.SelectedItem is not RowVm cur || cur.Columns.Count < 2) return false;
+        col = ColOf(cur, ColOf(cur, col) + delta);
+        UpdateActiveColumn();
+        return true;
     }
 
     private void Search_TextChanged(object sender, TextChangedEventArgs e) => Refresh(false);
@@ -220,6 +245,15 @@ public partial class MainWindow : Window
                 if (ClipboardAccess.SetText(part)) Toast($"Copied \"{(part.Length > 40 ? part[..40] + "…" : part)}\"");
                 else Toast("Clipboard is busy – try again");
                 break;
+            // columns: Tab / Shift+Tab always (the search box keeps the focus); ← → only where the caret cannot move
+            case Key.Tab when mods == ModifierKeys.None: MoveCol(1); break;
+            case Key.Tab when mods == ModifierKeys.Shift: MoveCol(-1); break;
+            case Key.Right when mods == ModifierKeys.None && Search.SelectionLength == 0 && Search.CaretIndex == Search.Text.Length:
+                handled = MoveCol(1);
+                break;
+            case Key.Left when mods == ModifierKeys.None && Search.SelectionLength == 0 && Search.CaretIndex == 0:
+                handled = MoveCol(-1);
+                break;
             case Key.Escape:
                 if (HighlightText.Selected != null) HighlightText.ClearSelection();
                 else if (Search.Text.Length > 0) Search.Text = "";
@@ -230,7 +264,8 @@ public partial class MainWindow : Window
         e.Handled = handled;
     }
 
-    private void Do(Act act, RowVm? row)
+    /// <summary>column: which column Copy / Paste takes (null = the active one, -1 = all, tab-separated).</summary>
+    private void Do(Act act, RowVm? row, int? column = null)
     {
         if (row == null) return;
         var it = row.Item;
@@ -240,7 +275,8 @@ public partial class MainWindow : Window
             case Act.Paste:
                 Store.MarkUsed(it);
                 SaveStore();
-                if (ClipboardAccess.SetText(it.Value))
+                var text = column == -1 ? it.Value : row.Columns[ColOf(row, column ?? col)].Text;
+                if (ClipboardAccess.SetText(text))
                 {
                     HideMain(true);
                     if (act == Act.Paste) WindowFocus.SendPaste();
@@ -262,7 +298,7 @@ public partial class MainWindow : Window
                 Store.Items.RemoveAt(idx);
                 SaveStore();
                 undo = (idx, it);
-                var label = it.Note.Length > 0 ? it.Note : it.Value;
+                var label = it.Note.Length > 0 ? it.Note : it.Cols[0];
                 Toast($"Deleted \"{(label.Length > 40 ? label[..40] + "…" : label)}\"", 8, withUndo: true);
                 Refresh(false);
                 if (rows.Count > 0)
@@ -277,6 +313,17 @@ public partial class MainWindow : Window
     private static RowVm? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as RowVm;
 
     private void Row_Click(object sender, MouseButtonEventArgs e) => Do(Act.Copy, RowOf(sender));
+
+    /// <summary>Click on one column: copy just that column.</summary>
+    private void Cell_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ColumnVm c) return;
+        e.Handled = true; // not the whole row
+        col = c.Index;
+        Do(Act.Copy, c.Row, c.Index);
+    }
+
+    private void Menu_CopyAll(object sender, RoutedEventArgs e) => Do(Act.Copy, RowOf(sender), -1);
     private void Delete_Click(object sender, RoutedEventArgs e) => Do(Act.Delete, RowOf(sender));
     private void Menu_Copy(object sender, RoutedEventArgs e) => Do(Act.Copy, RowOf(sender));
     private void Menu_Paste(object sender, RoutedEventArgs e) => Do(Act.Paste, RowOf(sender));
@@ -320,6 +367,8 @@ public partial class MainWindow : Window
             else if (item != null)
             {
                 item.Value = value;
+                item.Columns = null;
+                item.SplitTabs();
                 item.Note = note;
             }
             else

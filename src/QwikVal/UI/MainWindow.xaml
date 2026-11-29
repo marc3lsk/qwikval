@@ -7,12 +7,45 @@
         Topmost="True" ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/qwikval.ico">
     <Window.Resources>
+        <!-- one column of a value: a clickable cell when the value has several columns, plain text otherwise -->
+        <DataTemplate x:Key="ColumnTemplate" DataType="{x:Type ui:ColumnVm}">
+            <Border x:Name="Cell" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="4"
+                    MouseLeftButtonUp="Cell_Click">
+                <ui:HighlightText x:Name="CellText" Source="{Binding Text}" Query="{Binding Query}" FontSize="13.5"
+                                  Selectable="True" Cursor="IBeam" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsMulti}" Value="True">
+                    <Setter TargetName="Cell" Property="Padding" Value="6,1" />
+                    <Setter TargetName="Cell" Property="Margin" Value="0,0,6,0" />
+                    <Setter TargetName="Cell" Property="Background" Value="{DynamicResource Overlay}" />
+                    <Setter TargetName="Cell" Property="ToolTip" Value="Click to copy this column" />
+                    <Setter TargetName="CellText" Property="MaxWidth" Value="320" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsMulti}" Value="True" />
+                        <Condition Binding="{Binding IsMouseOver, ElementName=Cell}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Cell" Property="Background" Value="{DynamicResource ButtonBg}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsMulti}" Value="True" />
+                        <Condition Binding="{Binding IsActive}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Cell" Property="BorderBrush" Value="{DynamicResource RowSelBorder}" />
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
         <DataTemplate x:Key="RowTemplate" DataType="{x:Type ui:RowVm}">
             <Border x:Name="Card" CornerRadius="5" Padding="10,3,4,3" Margin="0,0,0,2" Background="{DynamicResource RowBg}"
                     BorderThickness="1" BorderBrush="Transparent" MouseLeftButtonUp="Row_Click">
                 <Border.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Copy" InputGestureText="Enter / click" Click="Menu_Copy" />
+                        <MenuItem Header="Copy all columns (tab-separated)" Click="Menu_CopyAll" Visibility="{Binding MultiVisibility}" />
                         <MenuItem Header="Copy and paste" InputGestureText="Ctrl+Enter" Click="Menu_Paste" />
                         <MenuItem Header="Edit…" InputGestureText="F2" Click="Menu_Edit" />
                         <MenuItem Header="Pin / unpin" InputGestureText="Ctrl+P" Click="Menu_Pin" />
@@ -27,8 +60,20 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ui:HighlightText Source="{Binding Value}" Query="{Binding Query}" FontSize="13.5" Selectable="True" Cursor="IBeam"
-                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <ItemsControl ItemsSource="{Binding Columns}" ItemTemplate="{StaticResource ColumnTemplate}"
+                                  Focusable="False" VerticalAlignment="Center" ClipToBounds="True">
+                        <!-- DockPanel: the last column gets the remaining width, so a long value is trimmed with … -->
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <DockPanel LastChildFill="True" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="HorizontalAlignment" Value="Left" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                    </ItemsControl>
                     <ui:HighlightText Grid.Column="1" Source="{Binding Note}" Query="{Binding Query}" FontSize="12"
                                       Foreground="{DynamicResource WeakFg}" MaxWidth="260" Margin="14,0,0,0"
                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="{Binding NoteVisibility}" />
@@ -79,7 +124,7 @@
                 <!-- the key hints give way to status messages -->
                 <TextBlock Grid.Column="1" Foreground="{DynamicResource WeakFg}" VerticalAlignment="Center" Margin="16,0,0,0"
                            HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
-                           Text="Enter / click copy · Ctrl+Enter paste · F2 edit · Ctrl+P pin · Shift+Del delete · Esc hide" />
+                           Text="Enter / click copy · Tab column · Ctrl+Enter paste · F2 edit · Ctrl+P pin · Shift+Del delete · Esc hide" />
             </Grid>
         </Border>
 

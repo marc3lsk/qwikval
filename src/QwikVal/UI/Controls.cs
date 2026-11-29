@@ -231,16 +231,51 @@ internal static class Icons
     }
 }
 
-/// <summary>One row of the list.</summary>
-public sealed class RowVm(Item item, Query query, long now)
+/// <summary>One column of a row's value (each is copied on its own).</summary>
+public sealed class ColumnVm(RowVm row, int index, string text) : System.ComponentModel.INotifyPropertyChanged
 {
-    public Item Item { get; } = item;
-    public Query Query { get; } = query;
+    public RowVm Row { get; } = row;
+    public int Index { get; } = index;
     /// <summary>First line only (values are single-line; old multi-line data is shown shortened).</summary>
-    public string Value { get; } = item.Value.Split('\n')[0].TrimEnd('\r');
+    public string Text { get; } = text.Split('\n')[0].TrimEnd('\r');
+    public Query Query => Row.Query;
+    /// <summary>Drawn as separate cells only when the value has more than one column.</summary>
+    public bool IsMulti => Row.Columns.Count > 1;
+
+    private bool active;
+    /// <summary>The column that Enter / Ctrl+Enter copies (only set on the selected row).</summary>
+    public bool IsActive
+    {
+        get => active;
+        set
+        {
+            if (active == value) return;
+            active = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsActive)));
+        }
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>One row of the list.</summary>
+public sealed class RowVm
+{
+    public RowVm(Item item, Query query, long now)
+    {
+        Item = item;
+        Query = query;
+        Columns = item.Cols.Select((c, i) => new ColumnVm(this, i, c)).ToList();
+        Age = ClipText.Ago(item.Recency, now);
+    }
+
+    public Item Item { get; }
+    public Query Query { get; }
+    public List<ColumnVm> Columns { get; }
+    public Visibility MultiVisibility => Columns.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     public string Note => Item.Note;
     public Visibility NoteVisibility => Item.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PinVisibility => Item.Pinned ? Visibility.Visible : Visibility.Collapsed;
-    public string Age { get; } = ClipText.Ago(item.Recency, now);
+    public string Age { get; }
     public string AgeTip => Item.Auto ? "Copied (clipboard history)" : "Saved";
 }

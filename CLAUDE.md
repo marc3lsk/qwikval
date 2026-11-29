@@ -10,7 +10,7 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
 (snake_case JSON).
 
 ## Commands
-- `dotnet build qwikval.slnx`, `dotnet test qwikval.slnx` (16 tests in `tests/QwikVal.Tests`: query, store incl.
+- `dotnet build qwikval.slnx`, `dotnet test qwikval.slnx` (19 tests in `tests/QwikVal.Tests`: query, store incl.
   history trim + Rust-format compatibility, hotkey parsing, single-line filter).
 - `.\dev.ps1` (-Watch, -DataDir), `.\bump-version.ps1` (`<Version>` in the csproj), `.\release.ps1 -Bundle exe|setup|zip|all
   [-SelfContained]` (single-file publish → `release\`, git-ignored).
@@ -50,7 +50,12 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
 - Clipboard history: WM_CLIPBOARDUPDATE → 60 ms timer → skip own copies (`ClipboardAccess.OwnSeq`), private copies
   and multi-line text → `Store.AddAuto` + `TrimHistory`. `AddValue` (explicit save) clears `Item.Auto`, so such values
   are never trimmed; neither are values with a note or a pin.
-- A row click copies (Border `MouseLeftButtonUp`); the × is a Button, which marks the event handled. The value's
+- **Columns:** `Item.Columns` (JSON `columns`, only when ≥ 2) + `Item.Value` = columns joined with a tab (search,
+  duplicates, older versions). Change them only via `SetColumns` / `SplitTabs`; a tab in a value always means columns
+  (`Store.Normalize` on load migrates old `login⇥pass` values and merges values that became equal; `AddValue` /
+  `AddAuto` split too). Rows show `RowVm.Columns` (`ColumnVm`, cells only when multi); `MainWindow.col` is the active
+  column (kept across rows, clamped), Tab / Shift+Tab / ← → at the search box edges move it, Enter / Ctrl+Enter copy it.
+- A row click copies (Border `MouseLeftButtonUp`), a cell click (`Cell_Click`, handled) copies only that column; the × is a Button, which marks the event handled. The value's
   `HighlightText` (`Selectable`) selects text on mouse drag: it selects the row itself, captures the mouse (so the
   ListBox does not) and marks the button-up handled only after a real drag. One selection app-wide
   (`HighlightText.Selected`), cleared on `Refresh`; Ctrl+C copies it when the search box has no selection. The list and
@@ -69,7 +74,8 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
   overwrite the user's clipboard: save and restore it, then delete the test data (it may contain the user's clipboard).
 - Tested live: list rendering (dark/light), search + highlight, theme toggle, Settings window, New value dialog,
   clipboard history capture (single lines recorded newest first, multi-line skipped), value text selection by a real
-  mouse drag (SendInput) + Ctrl+C, plain row click → copy whole value + hide, memory (release: ~75–90 MB
+  mouse drag (SendInput) + Ctrl+C, plain row click → copy whole value + hide, columns (cell click, Tab / Shift+Tab +
+  Enter, edit dialog with column boxes, migration of the live data copy), memory (release: ~75–90 MB
   private vs ~295 MB for the Rust/wgpu version).
   **Not exercised yet:** pressing the global hotkeys, tray menu/click, row click → copy + focus restore, Ctrl+Enter
   paste, save-hotkey note flow, password-manager flags, installer, autostart write.

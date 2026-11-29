@@ -7,8 +7,13 @@
     <StackPanel Margin="16,14,16,16">
         <TextBlock x:Name="FromHotkeyHint" Foreground="{DynamicResource WeakFg}" TextWrapping="Wrap" Margin="0,0,0,10"
                    Text="Saved from the clipboard. Add a note so you can find it later (optional)." Visibility="Collapsed" />
-        <TextBlock Text="Value" Margin="0,0,0,4" />
-        <TextBox x:Name="ValueBox" FontFamily="Consolas" Height="30" />
+        <Grid Margin="0,0,0,4">
+            <TextBlock x:Name="ValueLabel" Text="Value" VerticalAlignment="Bottom" />
+            <Button Content="+ Column" Style="{StaticResource SmallButton}" HorizontalAlignment="Right" Click="AddColumn_Click"
+                    ToolTip="Split the value into columns (e.g. login and password), each copied on its own" />
+        </Grid>
+        <!-- one box per column -->
+        <StackPanel x:Name="ColumnsPanel" />
         <TextBlock Text="Note (searched too)" Margin="0,12,0,4" />
         <TextBox x:Name="NoteBox" Height="30" Tag="e.g. prod API key" />
         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
