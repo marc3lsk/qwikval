@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using QwikVal.Core;
 using Xunit;
@@ -37,10 +38,12 @@ public class StoreTests
     {
         var s = new Store();
         s.AddAuto("x");
-        int a = s.AddValue("x", "");
-        int b = s.AddValue("y", "note");
-        int c = s.AddValue("x", "named");
-        Assert.Equal((0, 1, 0), (a, b, c));
+        var a = s.AddValue("x", "");
+        var b = s.AddValue("y", "note");
+        var c = s.AddValue("x", "named");
+        Assert.Same(s.Items[0], a);
+        Assert.Same(s.Items[1], b);
+        Assert.Same(a, c);
         Assert.Equal(2, s.Items.Count);
         Assert.Equal("named", s.Items[0].Note);
         Assert.False(s.Items[0].Auto); // saved explicitly now
@@ -118,10 +121,10 @@ public class StoreTests
         var s = JsonSerializer.Deserialize<Store>(
             """{"items":[{"value":"cofidis\tC.ofidis","note":"cofidis login + pass"},{"value":"plain"},{"value":"a\t\tb "}]}""", Store.Json)!;
         s.Normalize();
-        Assert.Equal(["cofidis", "C.ofidis"], s.Items[0].Columns!);
+        Assert.Equal(["cofidis", "C.ofidis"], s.Items[0].StoredColumns!);
         Assert.Equal("cofidis\tC.ofidis", s.Items[0].Value);
-        Assert.Null(s.Items[1].Columns);
-        Assert.Equal(["plain"], s.Items[1].Cols);
+        Assert.Null(s.Items[1].StoredColumns);
+        Assert.Equal(["plain"], s.Items[1].Columns);
         Assert.Equal("a\tb", s.Items[2].Value); // empty columns dropped, trimmed
 
         var json = JsonSerializer.Serialize(s, Store.Json);
@@ -129,7 +132,7 @@ public class StoreTests
         Assert.DoesNotContain("\"columns\": null", json);
         var back = JsonSerializer.Deserialize<Store>(json, Store.Json)!;
         back.Normalize();
-        Assert.Equal(["cofidis", "C.ofidis"], back.Items[0].Columns!);
+        Assert.Equal(["cofidis", "C.ofidis"], back.Items[0].StoredColumns!);
     }
 
     [Fact]
@@ -149,12 +152,117 @@ public class StoreTests
     public void AddValueAndAddAutoSplitTabs()
     {
         var s = new Store();
-        int i = s.AddValue("login\tpass", "n");
-        Assert.Equal(["login", "pass"], s.Items[i].Columns!);
-        Assert.Equal(i, s.AddValue("login\t pass", ""));
+        var it = s.AddValue("login\tpass", "n");
+        Assert.Equal(["login", "pass"], it.Columns);
+        Assert.Same(it, s.AddValue("login\t pass", ""));
         s.AddAuto("x\ty");
-        Assert.Equal(["x", "y"], s.Items[^1].Columns!);
+        Assert.Equal(["x", "y"], s.Items[^1].Columns);
         Assert.Equal(2, s.Items.Count);
+    }
+
+    [Fact]
+    public void UpdateEditsSplitsAndDeletes()
+    {
+        var s = new Store();
+        var it = s.AddValue("a");
+        Assert.Same(it, s.Update(it, " user\tpw ", " n "));
+        Assert.Equal(["user", "pw"], it.Columns);
+        Assert.Equal("n", it.Note);
+        Assert.Null(s.Update(it, "  ", ""));
+        Assert.Empty(s.Items);
+        var added = s.Update(null, "new", "note")!;
+        Assert.Equal(("new", "note", false), (added.Value, added.Note, added.Auto));
+    }
+
+    [Fact]
+    public void UpdateToAnExistingValueMergesInsteadOfDuplicating()
+    {
+        var s = new Store();
+        var a = s.AddValue("a", "first");
+        var b = s.AddValue("b", "second");
+        b.Pinned = true;
+        var result = s.Update(a, "b", "");
+        Assert.Same(b, result);
+        var only = Assert.Single(s.Items);
+        Assert.Equal("second | first", only.Note); // empty dialog note: notes joined
+        Assert.True(only.Pinned);
+
+        var c = s.AddValue("c");
+        Assert.Same(b, s.Update(c, "b", "named"));
+        Assert.Equal("named", Assert.Single(s.Items).Note); // the dialog's note wins
+
+        Assert.Same(b, s.Update(null, "b", ""));  // "new value" that exists: no duplicate, note kept
+        Assert.Equal("named", Assert.Single(s.Items).Note);
+    }
+
+    [Fact]
+    public void RemoveAndRestoreKeepThePosition()
+    {
+        var s = new Store();
+        s.AddValue("a");
+        var b = s.AddValue("b");
+        s.AddValue("c");
+        var removed = s.Remove(b)!.Value;
+        Assert.Equal(["a", "c"], s.Items.Select(i => i.Value));
+        s.Restore(removed);
+        Assert.Equal(["a", "b", "c"], s.Items.Select(i => i.Value));
+        Assert.Null(s.Remove(new Item { Value = "x" }));
+
+        // copied again while deleted: undo merges instead of duplicating
+        removed = s.Remove(b)!.Value;
+        s.AddAuto("b");
+        s.Restore(removed);
+        Assert.Single(s.Items, i => i.Value == "b");
+        Assert.False(s.Items.Single(i => i.Value == "b").Auto);
+    }
+}
+
+public class ColumnCursorTests
+{
+    [Fact]
+    public void ClampsPerRowAndKeepsTheColumnAcrossRows()
+    {
+        var c = new ColumnCursor();
+        Assert.Equal(0, c.For(1));
+        Assert.False(c.Move(1, 1));      // one-column row: key not used
+        Assert.True(c.Move(1, 3));
+        Assert.True(c.Move(1, 3));
+        Assert.Equal(2, c.For(3));
+        Assert.Equal(1, c.For(2));       // shorter row: clamped, the cursor itself stays
+        Assert.Equal(2, c.For(5));
+        Assert.True(c.Move(5, 3));
+        Assert.Equal(2, c.For(3));       // no wrap-around
+        c.Set(0);
+        Assert.True(c.Move(-1, 2));
+        Assert.Equal(0, c.For(2));
+    }
+}
+
+public class InstallerTests
+{
+    [Fact]
+    public void CreatesAShortcutThroughIShellLink()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "qwikval-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var lnk = Path.Combine(dir, "sub", "test.lnk");
+            QwikVal.Native.Shortcut.Create(lnk, Environment.ProcessPath!, dir, "test");
+            Assert.True(new FileInfo(lnk).Length > 0);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void DeleteLaterQuotesThePathForCmd()
+    {
+        var args = QwikVal.Native.Installer.DeleteLaterArgs(@"C:\Users\A B\qwikval");
+        Assert.StartsWith("/d /s /c \"", args);
+        Assert.Contains("rmdir /s /q \"C:\\Users\\A B\\qwikval\"", args);
+        Assert.DoesNotContain("\\\"", args);
     }
 }
 

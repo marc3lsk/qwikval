@@ -1,9 +1,13 @@
 <Window x:Class="QwikVal.UI.EditWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:QwikVal.UI"
         Style="{StaticResource BaseWindow}"
         Title="Edit value" Width="480" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Topmost="True" ShowInTaskbar="False">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
     <StackPanel Margin="16,14,16,16">
         <TextBlock x:Name="FromHotkeyHint" Foreground="{DynamicResource WeakFg}" TextWrapping="Wrap" Margin="0,0,0,10"
                    Text="Saved from the clipboard. Add a note so you can find it later (optional)." Visibility="Collapsed" />
@@ -13,8 +17,19 @@
                     ToolTip="Split the value into columns (e.g. login and password), each copied on its own" />
         </Grid>
         <!-- one box per column -->
-        <StackPanel x:Name="ColumnsPanel" />
-        <TextBlock Text="Note (searched too)" Margin="0,12,0,4" />
+        <ItemsControl x:Name="ColumnsList" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type ui:EditColumn}">
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="×" Style="{StaticResource SmallButton}" Margin="6,0,0,0"
+                                ToolTip="Remove this column" Click="RemoveColumn_Click"
+                                Visibility="{Binding CanRemove, Converter={StaticResource BoolToVis}}" />
+                        <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas" Height="30" />
+                    </DockPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="Note (searched too)" Margin="0,6,0,4" />
         <TextBox x:Name="NoteBox" Height="30" Tag="e.g. prod API key" />
         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
             <Button Content="Save" Style="{StaticResource AccentButton}" IsDefault="True" Click="Save_Click" MinWidth="80" />

@@ -30,7 +30,8 @@ ignoring case. Use `"two words"` to search for a phrase.
 |---|---|
 | ↑ ↓ PgUp PgDn | move in the list |
 | Enter / click on a row | copy and hide (for a value with columns: the active column) |
-| Tab / Shift+Tab, → / ← at the end / start of the search text | next / previous column |
+| Tab / Shift+Tab | next / previous column |
+| → at the end of the search text, then ← | next column, and back to the first one (in the first column ← moves the caret again) |
 | drag over a value, then Ctrl+C | copy only the selected part (the window stays open, Esc clears the selection) |
 | Ctrl+Enter | copy, hide and paste into the previous window |
 | F2 | edit value and note |

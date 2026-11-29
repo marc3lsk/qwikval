@@ -26,25 +26,31 @@ internal static class Installer
         args.Length == 0 &&
         Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "").EndsWith("_setup", StringComparison.OrdinalIgnoreCase);
 
-    private static ProcessStartInfo Hidden(string exe, params string[] args)
-    {
-        var psi = new ProcessStartInfo(exe) { CreateNoWindow = true, UseShellExecute = false };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        return psi;
-    }
-
     private static int Box(string title, string text, uint type) => MessageBoxW(IntPtr.Zero, text, title, type);
 
-    /// <summary>Stops every other running qwikval.exe (it would lock the exe being replaced). The setup exe has another
-    /// process name (qwikval_&lt;ver&gt;_x64_setup), so it is never matched.</summary>
-    private static void StopRunning()
+    /// <summary>Stops the qwikval processes the install / uninstall is about: the ones running the installed exe (they
+    /// lock it) and the user's normal instance (window title exactly "qwikval", so test instances with their own
+    /// QWIKVAL_HOME – title "qwikval [dir]" – keep running). Never this process.</summary>
+    private static void StopRunning(string installedExe)
     {
         int me = Environment.ProcessId;
+        var pids = new HashSet<int>();
+        var main = FindWindowW(null, "qwikval");
+        if (main != IntPtr.Zero && GetWindowThreadProcessId(main, out uint pid) != 0) pids.Add((int)pid);
         foreach (var p in Process.GetProcessesByName("qwikval"))
         {
-            if (p.Id == me) continue;
             try
             {
+                if (string.Equals(p.MainModule?.FileName, installedExe, StringComparison.OrdinalIgnoreCase)) pids.Add(p.Id);
+            }
+            catch { } // no access to the module list: not ours to stop
+        }
+        pids.Remove(me);
+        foreach (var id in pids)
+        {
+            try
+            {
+                using var p = Process.GetProcessById(id);
                 p.Kill();
                 p.WaitForExit(3000);
             }
@@ -61,7 +67,7 @@ internal static class Installer
         Directory.CreateDirectory(dir);
         if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
         {
-            StopRunning();
+            StopRunning(dest);
             try
             {
                 File.Copy(exe, dest, overwrite: true);
@@ -86,12 +92,9 @@ internal static class Installer
         }
 
         // Start menu shortcut (best effort)
-        static string Q(string s) => s.Replace("'", "''");
-        var script = $"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{Q(ShortcutPath)}');" +
-                     $"$s.TargetPath='{Q(dest)}';$s.WorkingDirectory='{Q(dir)}';$s.Save()";
         try
         {
-            Process.Start(Hidden("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script))?.WaitForExit(15000);
+            Shortcut.Create(ShortcutPath, dest, dir, "qwikval – quick value search");
         }
         catch { }
 
@@ -103,13 +106,18 @@ internal static class Installer
 
     public static void Uninstall()
     {
-        StopRunning();
+        StopRunning(Path.Combine(InstallDir, "qwikval.exe"));
         try { Autostart.SetFor(null); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
         try { File.Delete(ShortcutPath); } catch { }
-        // We may be running from the install folder: delete it a moment after we exit.
-        Process.Start(Hidden("cmd", "/c", $"ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{InstallDir}\""));
+        // We may be running from the install folder: delete it once we have exited (retry for ~10 s).
+        Process.Start(new ProcessStartInfo("cmd", DeleteLaterArgs(InstallDir)) { CreateNoWindow = true, UseShellExecute = false });
     }
+
+    /// <summary>cmd arguments that remove a folder after this process has exited. /s /c "…": cmd strips just the outer
+    /// quotes, so the quoted path inside survives (ArgumentList would escape it as \" which cmd does not understand).</summary>
+    internal static string DeleteLaterArgs(string dir) =>
+        $"/d /s /c \"for /l %i in (1,1,10) do @(ping 127.0.0.1 -n 2 >nul & rmdir /s /q \"{dir}\" 2>nul & if not exist \"{dir}\" exit /b)\"";
 
     /// <summary>qwikval --install / --uninstall: silent apart from the result box.</summary>
     public static void RunCli(bool uninstall)

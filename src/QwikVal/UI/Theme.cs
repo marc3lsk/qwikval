@@ -18,6 +18,7 @@ internal static class Theme
     private static Color Rgb(byte r, byte g, byte b, byte a = 255) => Color.FromArgb(a, r, g, b);
     private static Color Gray(byte v) => Rgb(v, v, v);
     public static readonly Color Accent = Rgb(76, 139, 245);
+    private static Color Alpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
     public static void Apply(ThemeChoice choice)
     {
@@ -52,8 +53,8 @@ internal static class Theme
         Set("Overlay", d ? Rgb(255, 255, 255, 24) : Rgb(0, 0, 0, 20));
         Set("RowBg", d ? Rgb(255, 255, 255, 7) : Rgb(0, 0, 0, 7));
         Set("RowHover", d ? Rgb(255, 255, 255, 16) : Rgb(0, 0, 0, 14));
-        Set("RowSel", d ? Rgb(76, 139, 245, 82) : Rgb(76, 139, 245, 56));
-        Set("RowSelBorder", Rgb(76, 139, 245, 204));
+        Set("RowSel", Alpha(Accent, d ? (byte)82 : (byte)56));
+        Set("RowSelBorder", Alpha(Accent, 204));
         Set("HlFg", d ? Rgb(255, 196, 92) : Rgb(176, 84, 0));
         Set("HlBg", d ? Rgb(255, 196, 92, 28) : Rgb(255, 160, 40, 45));
         Set("ErrorFg", d ? Rgb(255, 110, 110) : Rgb(200, 30, 30));

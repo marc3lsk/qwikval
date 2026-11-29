@@ -10,16 +10,46 @@ using QwikVal.Core;
 
 namespace QwikVal.UI;
 
+/// <summary>The one text selection of a window (set with <see cref="HighlightText.SelectionProperty"/>, inherited by
+/// all <see cref="HighlightText"/>s below it): selecting in one text clears the previous one.</summary>
+public sealed class TextSelection
+{
+    internal HighlightText? Owner { get; private set; }
+
+    /// <summary>The selected text, or null.</summary>
+    public string? Text => Owner?.SelectedPart;
+
+    public bool IsEmpty => Text == null;
+
+    public void Clear()
+    {
+        var h = Owner;
+        Owner = null;
+        h?.ClearOwnSelection();
+    }
+
+    internal void Take(HighlightText h)
+    {
+        if (Owner != h) Clear();
+        Owner = h;
+    }
+
+    internal void Release(HighlightText h)
+    {
+        if (Owner == h) Owner = null;
+    }
+}
+
 /// <summary>TextBlock that marks the query terms in <see cref="Source"/> (HlFg / HlBg). With <see cref="Selectable"/>,
-/// dragging the mouse over it selects part of the text (one selection app-wide, see <see cref="Selected"/>); a plain
-/// click without dragging is left to the row (copy the whole value).</summary>
+/// dragging the mouse over it selects part of the text (tracked by the inherited <see cref="TextSelection"/>); a
+/// plain click without dragging is left to the row / cell (copy).</summary>
 public sealed class HighlightText : TextBlock
 {
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
         nameof(Source), typeof(string), typeof(HighlightText), new PropertyMetadata("", (d, _) =>
         {
             var h = (HighlightText)d;
-            if (Selected == h) Selected = null; // recycled container: the selection belonged to the old value
+            h.Selection?.Release(h); // recycled container: the selection belonged to the old value
             h.sel = (0, 0);
             h.Rebuild();
         }));
@@ -27,38 +57,40 @@ public sealed class HighlightText : TextBlock
     public static readonly DependencyProperty SelectableProperty = DependencyProperty.Register(
         nameof(Selectable), typeof(bool), typeof(HighlightText), new PropertyMetadata(false));
 
+    /// <summary>Set once on the window; inherited down the tree, list rows included.</summary>
+    public static readonly DependencyProperty SelectionProperty = DependencyProperty.RegisterAttached(
+        "Selection", typeof(TextSelection), typeof(HighlightText),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits));
+
+    public static void SetSelection(DependencyObject d, TextSelection? s) => d.SetValue(SelectionProperty, s);
+    public static TextSelection? GetSelection(DependencyObject d) => (TextSelection?)d.GetValue(SelectionProperty);
+
+    private TextSelection? Selection => GetSelection(this);
+
     public bool Selectable
     {
         get => (bool)GetValue(SelectableProperty);
         set => SetValue(SelectableProperty, value);
     }
 
-    /// <summary>The control that holds the current text selection, if any.</summary>
-    public static HighlightText? Selected { get; private set; }
-
-    /// <summary>Selected text of <see cref="Selected"/>, or null.</summary>
-    public static string? SelectedText =>
-        Selected is { } h && h.sel.Len > 0 ? (h.Source ?? "").Substring(h.sel.Start, h.sel.Len) : null;
-
-    public static void ClearSelection()
-    {
-        var h = Selected;
-        Selected = null;
-        if (h != null && h.sel.Len > 0)
-        {
-            h.sel = (0, 0);
-            h.Rebuild();
-        }
-    }
-
     private (int Start, int Len) sel;
     private int anchor = -1;
+
+    internal string? SelectedPart => sel.Len > 0 ? (Source ?? "").Substring(sel.Start, sel.Len) : null;
+
+    internal void ClearOwnSelection()
+    {
+        if (sel.Len == 0) return;
+        sel = (0, 0);
+        Rebuild();
+    }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         if (!Selectable || e.ClickCount != 1) return;
-        ClearSelection();
+        Selection?.Clear();
+        ClearOwnSelection();
         anchor = IndexAt(e.GetPosition(this));
         // select the row ourselves and keep the mouse: the ListBox must not capture it for its own drag selection
         if (ItemsControl.ContainerFromElement(null, this) is ListBoxItem item) item.IsSelected = true;
@@ -74,7 +106,8 @@ public sealed class HighlightText : TextBlock
         var s = (Math.Min(anchor, i), Math.Abs(anchor - i));
         if (s == sel) return;
         sel = s;
-        Selected = sel.Item2 > 0 ? this : null;
+        if (sel.Len > 0) Selection?.Take(this);
+        else Selection?.Release(this);
         Rebuild();
     }
 
@@ -232,12 +265,14 @@ internal static class Icons
 }
 
 /// <summary>One column of a row's value (each is copied on its own).</summary>
-public sealed class ColumnVm(RowVm row, int index, string text) : System.ComponentModel.INotifyPropertyChanged
+public sealed class ColumnVm(RowVm row, int index, string value) : System.ComponentModel.INotifyPropertyChanged
 {
     public RowVm Row { get; } = row;
     public int Index { get; } = index;
-    /// <summary>First line only (values are single-line; old multi-line data is shown shortened).</summary>
-    public string Text { get; } = text.Split('\n')[0].TrimEnd('\r');
+    /// <summary>The column as stored: this is what gets copied.</summary>
+    public string Value { get; } = value;
+    /// <summary>Shown text: first line only (values are single-line; old multi-line data is shown shortened).</summary>
+    public string Text { get; } = value.Split('\n')[0].TrimEnd('\r');
     public Query Query => Row.Query;
     /// <summary>Drawn as separate cells only when the value has more than one column.</summary>
     public bool IsMulti => Row.Columns.Count > 1;
@@ -265,17 +300,17 @@ public sealed class RowVm
     {
         Item = item;
         Query = query;
-        Columns = item.Cols.Select((c, i) => new ColumnVm(this, i, c)).ToList();
+        Columns = item.Columns.Select((c, i) => new ColumnVm(this, i, c)).ToList();
         Age = ClipText.Ago(item.Recency, now);
     }
 
     public Item Item { get; }
     public Query Query { get; }
     public List<ColumnVm> Columns { get; }
-    public Visibility MultiVisibility => Columns.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    public bool IsMulti => Columns.Count > 1;
     public string Note => Item.Note;
-    public Visibility NoteVisibility => Item.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility PinVisibility => Item.Pinned ? Visibility.Visible : Visibility.Collapsed;
+    public bool HasNote => Item.Note.Length > 0;
+    public bool IsPinned => Item.Pinned;
     public string Age { get; }
     public string AgeTip => Item.Auto ? "Copied (clipboard history)" : "Saved";
 }

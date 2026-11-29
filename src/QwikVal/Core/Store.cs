@@ -6,13 +6,20 @@ namespace QwikVal.Core;
 /// <summary>One saved value. JSON field names match the old Rust version (snake_case), so data.json stays compatible.</summary>
 public sealed class Item
 {
-    /// <summary>The whole value. With <see cref="Columns"/> it is the columns joined with a tab (search, duplicates,
-    /// "copy all columns", older versions).</summary>
-    public string Value { get; set; } = "";
-    /// <summary>Two or more columns (e.g. login, password), each copied on its own; null = a plain one-column value.
-    /// Change only via <see cref="SetColumns"/>, which keeps <see cref="Value"/> in sync.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<string>? Columns { get; set; }
+    private string value = "";
+
+    /// <summary>The whole value. With several columns it is the columns joined with a tab (search, duplicates,
+    /// "copy all columns", older versions). Set once (JSON / initializer); later changes go through <see cref="SetValue"/>.</summary>
+    public string Value
+    {
+        get => value;
+        init => this.value = value;
+    }
+
+    /// <summary>The stored columns (JSON <c>columns</c>): two or more, or null for a plain one-column value.</summary>
+    [JsonInclude, JsonPropertyName("columns"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? StoredColumns { get; private set; }
+
     public string Note { get; set; } = "";
     public bool Pinned { get; set; }
     /// <summary>Unix seconds.</summary>
@@ -27,31 +34,59 @@ public sealed class Item
     [JsonIgnore] public long Recency => Math.Max(Used, Added);
     [JsonIgnore] public bool Disposable => Auto && !Pinned && Note.Length == 0;
 
-    /// <summary>The columns to show / copy: <see cref="Columns"/>, or just <see cref="Value"/>.</summary>
-    [JsonIgnore] public IReadOnlyList<string> Cols => Columns is { Count: > 1 } c ? c : [Value];
+    /// <summary>The columns to show and copy: the stored ones, or just <see cref="Value"/>.</summary>
+    [JsonIgnore] public IReadOnlyList<string> Columns => StoredColumns is { Count: > 1 } c ? c : [Value];
 
-    /// <summary>Sets the columns (trimmed, empty ones dropped); one column = plain value.</summary>
-    public void SetColumns(IEnumerable<string> cols)
+    /// <summary>A new item with a normalized value (see <see cref="SetValue"/>).</summary>
+    public static Item Create(string value, string note = "", bool auto = false)
     {
-        var c = cols.Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
-        Columns = c.Count > 1 ? c : null;
-        Value = string.Join('\t', c);
+        var it = new Item { Note = note, Auto = auto, Added = Store.Now() };
+        it.SetValue(value);
+        return it;
     }
 
-    /// <summary>A tab separates columns (a pasted spreadsheet row, old "login⇥password" values).</summary>
-    public void SplitTabs()
+    /// <summary>The normalized form of a text: what <see cref="Value"/> becomes after <see cref="SetValue"/>.</summary>
+    public static string NormalizeValue(string text) => Create(text).Value;
+
+    /// <summary>Sets the value; a tab separates columns (a pasted spreadsheet row, "login⇥password"). Columns are
+    /// trimmed and empty ones dropped; a single column is a plain value.</summary>
+    public void SetValue(string text)
     {
-        if (Columns is { Count: > 1 }) SetColumns(Columns);
-        else if (Value.Contains('\t')) SetColumns(Value.Split('\t'));
-        else Columns = null;
+        if (!text.Contains('\t'))
+        {
+            StoredColumns = null;
+            value = text;
+            return;
+        }
+        var c = text.Split('\t').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+        StoredColumns = c.Count > 1 ? c : null;
+        value = string.Join('\t', c);
     }
 
-    public Item Clone() => (Item)MemberwiseClone();
+    /// <summary>After loading: columns and value in sync (stored columns win, old tab values become columns).</summary>
+    internal void Normalize() => SetValue(StoredColumns is { Count: > 1 } c ? string.Join('\t', c) : value);
+
+    /// <summary>Takes over another item for the same value: notes joined, pinned / explicit / counters kept.</summary>
+    internal void Absorb(Item other, string? note = null)
+    {
+        if (note != null) Note = note;
+        else if (other.Note.Length > 0 && !Note.Contains(other.Note))
+            Note = Note.Length > 0 ? Note + " | " + other.Note : other.Note;
+        Pinned |= other.Pinned;
+        Auto &= other.Auto;
+        Added = Math.Max(Added, other.Added);
+        Used = Math.Max(Used, other.Used);
+        Uses += other.Uses;
+    }
 }
 
 public enum ThemeChoice { System, Light, Dark }
 
-/// <summary>Persisted state: <c>%APPDATA%\qwikval\data.json</c> (folder overridable with QWIKVAL_HOME). Saved atomically after every change.</summary>
+/// <summary>A deleted item and where it was, for undo (<see cref="Store.Restore"/>).</summary>
+public readonly record struct Removed(int Index, Item Item);
+
+/// <summary>Persisted state: <c>%APPDATA%\qwikval\data.json</c> (folder overridable with QWIKVAL_HOME). All changes to
+/// the items go through the methods here, so values stay unique and normalized.</summary>
 public sealed class Store
 {
     public List<Item> Items { get; set; } = [];
@@ -102,6 +137,7 @@ public sealed class Store
         }
     }
 
+    /// <summary>Writes data.json atomically (temp file + move).</summary>
     public void Save()
     {
         Directory.CreateDirectory(DataDir());
@@ -114,56 +150,100 @@ public sealed class Store
     /// became equal that way are merged (the first one stays, notes are joined).</summary>
     public void Normalize()
     {
-        foreach (var it in Items) it.SplitTabs();
+        foreach (var it in Items) it.Normalize();
         var seen = new Dictionary<string, Item>();
         Items.RemoveAll(it =>
         {
-            if (!seen.TryGetValue(it.Value, out var first))
+            if (seen.TryGetValue(it.Value, out var first))
             {
-                seen[it.Value] = it;
-                return false;
+                first.Absorb(it);
+                return true;
             }
-            if (it.Note.Length > 0 && !first.Note.Contains(it.Note))
-                first.Note = first.Note.Length > 0 ? first.Note + " | " + it.Note : it.Note;
-            first.Pinned |= it.Pinned;
-            first.Auto &= it.Auto;
-            first.Added = Math.Max(first.Added, it.Added);
-            first.Used = Math.Max(first.Used, it.Used);
-            first.Uses += it.Uses;
-            return true;
+            seen[it.Value] = it;
+            return false;
         });
     }
 
-    /// <summary>Adds a value explicitly (a tab separates columns), or moves an identical one to the top (no
-    /// duplicates). Returns its index.</summary>
-    public int AddValue(string value, string note)
+    private Item? Find(string value, Item? except = null) => Items.Find(it => it != except && it.Value == value);
+
+    /// <summary>Saves a value explicitly (save hotkey), or moves an identical one to the top (no duplicates). A
+    /// non-empty note replaces the old one.</summary>
+    public Item AddValue(string value, string note = "")
     {
-        var probe = new Item { Value = value };
-        probe.SplitTabs();
-        value = probe.Value;
-        int i = Items.FindIndex(it => it.Value == value);
-        if (i >= 0)
+        var fresh = Item.Create(value, note);
+        if (Find(fresh.Value) is not { } it)
         {
-            var it = Items[i];
-            it.Added = Now();
-            it.Auto = false; // saved explicitly: keep it
-            if (note.Length > 0) it.Note = note;
-            return i;
+            Items.Add(fresh);
+            return fresh;
         }
-        probe.Note = note;
-        probe.Added = Now();
-        Items.Add(probe);
-        return Items.Count - 1;
+        it.Added = Now();
+        it.Auto = false; // saved explicitly: keep it
+        if (note.Length > 0) it.Note = note;
+        return it;
     }
 
     /// <summary>Clipboard history: a new auto item, or an existing one moved to the top.</summary>
     public void AddAuto(string value)
     {
-        var probe = new Item { Value = value, Added = Now(), Auto = true };
-        probe.SplitTabs();
-        var it = Items.Find(x => x.Value == probe.Value);
-        if (it != null) { it.Added = Now(); return; }
-        Items.Add(probe);
+        var fresh = Item.Create(value, auto: true);
+        if (Find(fresh.Value) is { } it) it.Added = Now();
+        else Items.Add(fresh);
+    }
+
+    /// <summary>Result of the edit dialog. item null = new value. An empty value deletes the item (returns null). A
+    /// value that another item already has is merged into that one (a non-empty note from the dialog wins, otherwise
+    /// the notes are joined). Returns the item that now holds the value.</summary>
+    public Item? Update(Item? item, string value, string note)
+    {
+        value = Item.NormalizeValue(value.Trim());
+        note = note.Trim();
+        if (value.Length == 0)
+        {
+            if (item != null) Items.Remove(item);
+            return null;
+        }
+        if (Find(value, item) is { } other)
+        {
+            if (item != null)
+            {
+                other.Absorb(item, note.Length > 0 ? note : null);
+                Items.Remove(item);
+            }
+            else if (note.Length > 0) other.Note = note;
+            other.Auto = false;
+            other.Added = Now();
+            return other;
+        }
+        if (item == null)
+        {
+            item = Item.Create(value, note);
+            Items.Add(item);
+            return item;
+        }
+        item.SetValue(value);
+        item.Note = note;
+        item.Auto = false; // edited by hand: keep it
+        return item;
+    }
+
+    /// <summary>Deletes an item; the result restores it (<see cref="Restore"/>).</summary>
+    public Removed? Remove(Item item)
+    {
+        int i = Items.IndexOf(item);
+        if (i < 0) return null;
+        Items.RemoveAt(i);
+        return new Removed(i, item);
+    }
+
+    /// <summary>Undo of <see cref="Remove"/>: back to its old position, unless the value was added again meanwhile.</summary>
+    public void Restore(Removed r)
+    {
+        if (Find(r.Item.Value) is { } again)
+        {
+            again.Absorb(r.Item);
+            return;
+        }
+        Items.Insert(Math.Min(r.Index, Items.Count), r.Item);
     }
 
     /// <summary>Drops the oldest auto items without note / pin beyond <see cref="HistoryLimit"/>. True when something was removed.</summary>

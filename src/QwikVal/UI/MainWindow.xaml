@@ -5,8 +5,9 @@
         Style="{StaticResource BaseWindow}"
         Title="qwikval" Width="760" Height="540" MinWidth="420" MinHeight="260"
         Topmost="True" ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
-        Icon="pack://application:,,,/Assets/qwikval.ico">
+        Icon="pack://application:,,,/qwikval;component/Assets/qwikval.ico">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <!-- one column of a value: a clickable cell when the value has several columns, plain text otherwise -->
         <DataTemplate x:Key="ColumnTemplate" DataType="{x:Type ui:ColumnVm}">
             <Border x:Name="Cell" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="4"
@@ -45,7 +46,7 @@
                 <Border.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Copy" InputGestureText="Enter / click" Click="Menu_Copy" />
-                        <MenuItem Header="Copy all columns (tab-separated)" Click="Menu_CopyAll" Visibility="{Binding MultiVisibility}" />
+                        <MenuItem Header="Copy all columns (tab-separated)" Click="Menu_CopyAll" Visibility="{Binding IsMulti, Converter={StaticResource BoolToVis}}" />
                         <MenuItem Header="Copy and paste" InputGestureText="Ctrl+Enter" Click="Menu_Paste" />
                         <MenuItem Header="Edit…" InputGestureText="F2" Click="Menu_Edit" />
                         <MenuItem Header="Pin / unpin" InputGestureText="Ctrl+P" Click="Menu_Pin" />
@@ -76,9 +77,9 @@
                     </ItemsControl>
                     <ui:HighlightText Grid.Column="1" Source="{Binding Note}" Query="{Binding Query}" FontSize="12"
                                       Foreground="{DynamicResource WeakFg}" MaxWidth="260" Margin="14,0,0,0"
-                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="{Binding NoteVisibility}" />
+                                      TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}" />
                     <TextBlock Grid.Column="2" Text="★" Foreground="{DynamicResource Accent}" Margin="10,0,0,0"
-                               VerticalAlignment="Center" Visibility="{Binding PinVisibility}" />
+                               VerticalAlignment="Center" Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" />
                     <TextBlock Grid.Column="3" Text="{Binding Age}" ToolTip="{Binding AgeTip}" FontSize="11.5"
                                Foreground="{DynamicResource WeakFg}" Margin="10,0,6,0" VerticalAlignment="Center" />
                     <Button Grid.Column="4" Style="{StaticResource XButton}" ToolTip="Delete (Shift+Del)" Click="Delete_Click" />

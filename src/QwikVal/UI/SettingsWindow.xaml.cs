@@ -32,21 +32,13 @@ public partial class SettingsWindow : Window
 
     private void UpdateHotkeyState()
     {
-        void One(TextBlock t, int i)
+        static void One(TextBlock t, HotkeyState s)
         {
-            if (main.Hotkeys.Errors[i] is { } e)
-            {
-                t.Text = e;
-                t.SetResourceReference(TextBlock.ForegroundProperty, "ErrorFg");
-            }
-            else
-            {
-                t.Text = main.Hotkeys.Active[i] ? "✔ active" : "off";
-                t.SetResourceReference(TextBlock.ForegroundProperty, "WeakFg");
-            }
+            t.Text = s.Error ?? (s.Active ? "✔ active" : "off");
+            t.SetResourceReference(TextBlock.ForegroundProperty, s.Error != null ? "ErrorFg" : "WeakFg");
         }
-        One(ShowState, 0);
-        One(SaveState, 1);
+        One(ShowState, main.Hotkeys.Show);
+        One(SaveState, main.Hotkeys.Save);
     }
 
     private void UpdateTheme()

@@ -4,7 +4,7 @@
         Style="{StaticResource BaseWindow}"
         Title="qwikval – Settings" Width="580" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Topmost="True" ShowInTaskbar="False"
-        Icon="pack://application:,,,/Assets/qwikval.ico">
+        Icon="pack://application:,,,/qwikval;component/Assets/qwikval.ico">
     <StackPanel Margin="18,14,18,16">
         <TextBlock Text="Global hotkeys" FontWeight="SemiBold" Margin="0,0,0,8" />
         <Grid>
