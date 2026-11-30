@@ -5,7 +5,8 @@ using QwikVal.Native;
 namespace QwikVal.UI;
 
 /// <summary>Clipboard history: WM_CLIPBOARDUPDATE → 60 ms later (the owner may still be writing formats) → skip
-/// qwikval's own copies, private copies (password managers) and multi-line text → <see cref="Store.AddAuto"/> +
+/// qwikval's own copies, private copies (password managers) and everything that is not a single-line file path
+/// (<see cref="ClipText.FilePath"/>) → <see cref="Store.AddAuto"/> +
 /// <see cref="Store.TrimHistory"/> → <see cref="Recorded"/>.</summary>
 internal sealed class ClipboardHistory
 {
@@ -39,7 +40,7 @@ internal sealed class ClipboardHistory
     private void Capture()
     {
         if (!store.CaptureClipboard || ClipboardAccess.IsPrivate(hwnd)) return;
-        var v = ClipText.SingleLine(ClipboardAccess.GetText());
+        var v = ClipText.FilePath(ClipboardAccess.GetText()); // only file paths are recorded automatically
         if (v == null) return;
         store.AddAuto(v);
         store.TrimHistory();

@@ -2,8 +2,9 @@
 
 A tiny Windows tray app for single-line values you need again and again: paths, hosts, IDs, tokens, commands.
 
-- **Clipboard history:** every **single-line** text you copy anywhere is remembered automatically. Multi-line text
-  is ignored. Copies that password managers mark as private (KeePass, 1Password, … – the same flag Windows' own
+- **Clipboard history:** every **file path** you copy anywhere is remembered automatically (`C:\dir\file`,
+  `\\server\share\…`, `%USERPROFILE%\…`, also in quotes from Explorer's *Copy as path*). Other text is ignored – save
+  it with the hotkey or the + button. Copies that password managers mark as private (KeePass, 1Password, … – the same flag Windows' own
   clipboard history honours) are skipped.
 - **Find it from anywhere:** press **Win+Alt+V**. The most recently copied values are on top (pinned ones first).
   Type a few letters, then **click** the row or press **Enter**. The value is in the clipboard and you are back in the
@@ -66,7 +67,7 @@ portable and needs no installation.
 
 ## Data
 Everything is in `%APPDATA%\qwikval\data.json` (plain JSON, **not encrypted**). With the clipboard history on, it
-contains what you copy (except password-manager private copies). Set `QWIKVAL_HOME` to use another folder.
+contains the file paths you copy (except password-manager private copies). Set `QWIKVAL_HOME` to use another folder.
 Unexpected errors are written to `crash.log` in the same folder.
 
 Closing the window with × or Esc does not quit qwikval: it keeps running in the tray. Quit it from the tray menu or

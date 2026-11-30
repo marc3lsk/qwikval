@@ -298,6 +298,41 @@ public class ClipTextTests
         Assert.Null(ClipText.SingleLine(new string('x', 1001)));
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\me\file.txt")]
+    [InlineData(@"c:/work/repo")]
+    [InlineData(@"D:\")]
+    [InlineData(@"C:\Program Files\App\a b (1).exe")]
+    [InlineData(@"""C:\Program Files\App\app.exe""")] // Explorer's "Copy as path"
+    [InlineData(@"\\server\share\dir\x.log")]
+    [InlineData(@"\\server\share")]
+    [InlineData(@"\\?\C:\very\long\path")]
+    [InlineData(@"%USERPROFILE%\Downloads")]
+    [InlineData(@"%TEMP%")]
+    public void FilePaths(string s) => Assert.Equal(s, ClipText.FilePath("  " + s + "\r\n"));
+
+    [Theory]
+    [InlineData("hello world")]
+    [InlineData("abc123")]
+    [InlineData("https://example.com/a/b")]
+    [InlineData("/usr/local/bin")]
+    [InlineData(@"dir\file.txt")]
+    [InlineData("C:")]
+    [InlineData("C:file")]
+    [InlineData(@"C:\a" + "\n" + @"C:\b")]
+    [InlineData(@"C:\a\b?.txt")]
+    [InlineData(@"C:\a\*.cs")]
+    [InlineData(@"C:\a:b")]
+    [InlineData(@"\\server")]
+    [InlineData(@"\\server\")]
+    [InlineData(@"\\\share")]
+    [InlineData("%%")]
+    [InlineData("100% sure")]
+    [InlineData(@"""not a path""")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void NotFilePaths(string? s) => Assert.Null(ClipText.FilePath(s));
+
     [Fact]
     public void Ago()
     {

@@ -32,7 +32,7 @@
 
         <Border Height="1" Background="{DynamicResource Line}" Margin="0,14" />
         <TextBlock Text="Clipboard history" FontWeight="SemiBold" Margin="0,0,0,8" />
-        <CheckBox x:Name="CaptureBox" Content="Remember every copied single-line text" Click="Option_Click" />
+        <CheckBox x:Name="CaptureBox" Content="Remember every copied file path" Click="Option_Click" />
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
             <TextBlock Text="Keep the last" VerticalAlignment="Center" />
             <TextBox x:Name="LimitBox" Width="70" Height="28" Margin="8,0" LostFocus="Limit_LostFocus" />

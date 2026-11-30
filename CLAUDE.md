@@ -1,6 +1,6 @@
 # qwikval – notes for agents
 
-**Windows** tray utility in C# / WPF on **.NET 10**. It remembers every single-line text copied anywhere (clipboard
+**Windows** tray utility in C# / WPF on **.NET 10**. It remembers every file path copied anywhere (clipboard
 history) and values saved with a global hotkey. Another hotkey brings the window up from anywhere to search a value
 and copy it with one click. User-facing docs are in `README.md`.
 The user writes Slovak; answer in Slovak, keep code/comments/docs in English.
@@ -29,7 +29,7 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
 | `Core/ColumnCursor.cs` | active column of the list (kept across rows, clamped per row) |
 | `Core/Query.cs` | terms (all must match, `"quoted"` = one term), `Highlights` |
 | `Core/Hotkey.cs` | `"Win+Alt+V"` → RegisterHotKey modifiers / VK |
-| `Core/ClipText.cs` | `SingleLine` filter (trim, no line breaks, ≤ 1000 chars), `Ago` ("5m") |
+| `Core/ClipText.cs` | `SingleLine` filter (trim, no line breaks, ≤ 1000 chars), `FilePath` (what the clipboard history records), `Ago` ("5m") |
 | `Native/Win32.cs` | all P/Invoke |
 | `Native/Hotkeys.cs`, `Tray.cs` | RegisterHotKey on the main HWND; Shell_NotifyIcon + Win32 popup menu (re-added on TaskbarCreated) |
 | `Native/ClipboardAccess.cs` | get/set with retries, `OwnSeq` (own copies are not recorded), password-manager privacy flags |
@@ -56,7 +56,7 @@ user dropped that on purpose: **values are single-line, no file features**. `dat
   Every store change → `SaveStore()` (schedules an atomic write 300 ms later; flushed on Quit and Windows sign-out)
   → `Refresh(keepSelection)`. Rows hold `Item` references, not indices, so history trimming can happen any time.
 - Clipboard history (`ClipboardHistory`): WM_CLIPBOARDUPDATE → 60 ms timer → skip own copies (`ClipboardAccess.OwnSeq`), private copies
-  and multi-line text → `Store.AddAuto` + `TrimHistory` → `Recorded`. `AddValue` (explicit save) clears `Item.Auto`, so such values
+  and everything that is not a single-line file path (`ClipText.FilePath`, syntax only, no disk access) → `Store.AddAuto` + `TrimHistory` → `Recorded`. `AddValue` (explicit save) clears `Item.Auto`, so such values
   are never trimmed; neither are values with a note or a pin.
 - **Columns:** `Item.StoredColumns` (JSON `columns`, only when ≥ 2) + `Item.Value` = columns joined with a tab
   (search, duplicates, older versions); `Item.Columns` is the view (stored columns or `[Value]`). Both change only
